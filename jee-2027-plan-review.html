@@ -1,0 +1,458 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shivansh - JEE Main 2027 audit + rebuilt plan</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#15202b;--mut:#5a6b7a;--line:#dde4ea;--bg:#f4f6f9;--acc:#0b5fa5;--good:#0d7a4a;--bad:#b3261e;--warn:#9a6700}
+body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;margin:0;padding:0}
+.wrap{max-width:1120px;margin:0 auto;padding:26px 18px 90px}
+h1{font-size:2rem;line-height:1.15;margin:.2em 0}
+h2{font-size:1.35rem;margin:2.2rem 0 .6rem;padding-bottom:.3rem;border-bottom:2px solid var(--acc)}
+h3{margin:0;font-size:1rem}
+.hero{background:#10283c;color:#fff;border-radius:14px;padding:26px}
+.hero p{color:#cfdded;max-width:820px}
+.pill{display:inline-block;background:#24465c;padding:4px 11px;border-radius:20px;font-size:.8rem;margin:3px 4px 0 0}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:16px 0}
+.v{background:#fff;border:1px solid var(--line);border-left:5px solid var(--acc);border-radius:10px;padding:14px}
+.v.ok{border-left-color:var(--good)} .v.no{border-left-color:var(--bad)} .v.wa{border-left-color:var(--warn)}
+.v b{display:block;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);margin-bottom:5px}
+.big{font-size:1.5rem;font-weight:700;line-height:1.2}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:.9rem;margin:10px 0}
+th{background:#eef3f7;text-align:left;padding:9px 10px;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
+td{padding:9px 10px;border-top:1px solid var(--line);vertical-align:top}
+td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.hi{font-weight:700;color:var(--acc)}
+td.nw{white-space:nowrap;color:var(--mut);font-size:.84rem}
+td.sm{font-size:.85rem;color:var(--mut)}
+tr.tot td{background:#f0f6fb;border-top:2px solid var(--acc)}
+.b{font-size:.66rem;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:.05em}
+.b.add{background:#dcf2e4;color:var(--good)} .b.keep{background:#edf1f5;color:var(--mut)} .b.done{background:#e4e9fb;color:#3341a8}
+.callout{background:#fff4e5;border:1px solid #f0c98a;border-left:5px solid var(--warn);border-radius:10px;padding:16px;margin:16px 0}
+.callout.red{background:#fdeceb;border-color:#eda9a4;border-left-color:var(--bad)}
+.callout h4{margin:0 0 .4em}
+nav{position:sticky;top:0;z-index:5;background:#f4f6f9f2;backdrop-filter:blur(6px);padding:11px 0;display:flex;gap:7px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid #b6c3cf;background:#fff;border-radius:7px;cursor:pointer}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+#prog{margin-left:auto;font-weight:600;font-size:.88rem}
+article{background:#fff;border:1px solid var(--line);border-radius:11px;margin:11px 0;overflow:hidden;scroll-margin-top:70px}
+article.mock{border-left:5px solid var(--bad)} article.test{border-left:5px solid var(--warn)}
+article header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:11px 15px;background:#fafcfd;border-bottom:1px solid var(--line)}
+.dn{font-size:.72rem;font-weight:700;letter-spacing:.08em;color:var(--mut)}
+article header em{margin-left:auto;font-style:normal;font-size:.76rem;background:#e9f0f6;padding:3px 10px;border-radius:5px;color:var(--acc);font-weight:600}
+.bud{margin:9px 15px;font-size:.82rem;color:var(--mut)}
+.blks{display:grid;grid-template-columns:repeat(3,1fr)}
+.blk{padding:12px 15px;border-top:1px solid #eef2f5;border-right:1px solid #eef2f5}
+.blk:last-child{border-right:0}
+.blk .lbl{font-size:.66rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc)}
+.blk p{margin:5px 0 0;font-size:.83rem;color:var(--mut)}
+input[type=checkbox]{width:17px;height:17px;vertical-align:middle;margin-right:7px;accent-color:var(--acc)}
+ul{padding-left:20px} li{margin:.3em 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+code{background:#edf1f5;padding:1px 6px;border-radius:4px;font-size:.88em}
+@media(max-width:820px){.blks{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}.blk{border-right:0}}
+@media print{nav{display:none}article{break-inside:avoid}}
+</style></head><body><div class="wrap">
+
+<div class="hero">
+<div class="pill">Audit of shivansh-jee-planner-2027.vercel.app</div>
+<div class="pill">Rebuilt 50-day plan</div>
+<div class="pill">Single attempt &middot; January only</div>
+<div class="pill">Re-planned around what you have covered</div>
+<div class="pill">OBC &middot; UP domicile &middot; UPTAC target</div>
+<h1>One attempt. 50 days. Seven chapters half-done.</h1>
+<div style="margin-top: 18px;"><a href="question-bank.html" style="display: inline-block; background: #0b5fa5; color: white; padding: 12px 20px; border-radius: 8px; font-weight: bold; text-decoration: none; font-size: 1.05rem; box-shadow: 0 4px 12px rgba(0,0,0,0.2);">🎯 Practice 2,000+ PYQs & Most Probable Questions Bank &rarr;</a></div>
+<p>The existing planner has excellent study mechanics and almost no factual errors &mdash; the exam dates are right, all 32 lecture links are live, the NTA paper PDFs resolve. The problem is the chapter list: it locks you out of roughly 160 of the 300 marks before you even start, then sets a target sitting right at its own mathematical ceiling. Since January is your only shot, there is no second paper to absorb that mistake. This page keeps every good habit from the original, fixes the chapter selection, and plans the 50 days as a single decisive run.</p>
+</div>
+
+<div class="callout">
+<h4>Your seven covered chapters: theory is done, and that is worth almost nothing yet</h4>
+<p>You listed <b>Matrices, Determinants, Atoms, Nuclei, Dual Nature, Mole Concept and Structure of Atom</b> &mdash; and you flagged that you have solved no questions in most of them. Be clear about what that means: JEE Main does not test whether you have watched a chapter. It tests whether you can set up an unfamiliar problem in under two minutes. Theory with zero solved questions converts to roughly <b>zero marks</b>.</p>
+<p>The good news is that the expensive half is already done. Those seven chapters are worth about <b>6.1 questions a paper (~24 marks)</b>, and you can convert them at maybe three times the normal speed because you are not learning from scratch &mdash; you are only building the solving layer.</p>
+<p><b>So the plan does not re-teach them.</b> It collapses them from 15 teaching days into <b>6 PYQ-only days</b>, right at the front where they double as your re-entry ramp:</p>
+<ul>
+<li><b>1 Dec</b> &mdash; Mole Concept: 25 mixed PYQs, no lecture. Open theory only when a question exposes a gap.</li>
+<li><b>2&ndash;3 Dec</b> &mdash; Structure of Atom: write out quantum numbers and configurations from memory, then timed PYQs.</li>
+<li><b>3&ndash;4 Dec</b> &mdash; Matrices &amp; Determinants: pure timed sets. Adjoint/inverse, systems of equations, choosing the right property before expanding.</li>
+<li><b>3&ndash;4 Dec</b> &mdash; Modern Physics (Dual Nature + Atoms + Nuclei): photoelectric graphs, Bohr transitions, binding energy. All three in two days, because the theory is already in your head.</li>
+</ul>
+<p><b>The 9 days this frees have been reinvested</b> &mdash; p-Block gets 4 days, Ray and Wave Optics get 6, and Chemistry Thermodynamics and SHM have been promoted out of the stretch list into the core plan. That is the entire reason the ceiling moved from 209 to 219 marks without adding a single study hour.</p>
+<p class="sm"><b>Rule for these six days:</b> if you score 7+ out of 10 on fresh PYQs, move on immediately and bank the extra time. If you score 0&ndash;3, that chapter was never actually learned &mdash; add one day, and only one.</p>
+</div>
+
+<div class="callout red">
+<h4>Do this before anything else: confirm you are actually registered for Session 1</h4>
+<p>JEE Main 2027 Session 1 registration closed on <b>22 November 2026</b> (late fee window 23&ndash;26 Nov, correction window 27&ndash;29 Nov). All of those have now passed. If you did not submit an application, <b>you cannot sit the January exam</b> &mdash; your first attempt becomes Session 2, which registers from around <b>5 January 2027</b> and is held <b>2&ndash;7 April 2027</b>.</p>
+<p>Log in at <code>jeemain.nta.nic.in</code> and check for a confirmation page / fee receipt. If January is gone, that is not a disaster: it hands you ~120 days instead of 50, and UPTAC uses your best score anyway. But the whole plan shape changes, so find out today.</p>
+</div>
+
+<h2>Verdict in numbers</h2>
+<div class="verdict">
+<div class="v no"><b>Marks the old plan can reach</b><span class="big">~140 / 300</span>Its locked 26 chapters cover roughly 35 of the 75 questions. Everything else is unanswerable by design.</div>
+<div class="v no"><b>Its stated target</b><span class="big">112&ndash;124</span>That is 80&ndash;89% accuracy on every single covered question, as a zero-base learner, in 50 days. Very unlikely.</div>
+<div class="v wa"><b>Already covered</b><span class="big">~24 marks</span>7 chapters of theory with no questions solved. Worth near zero as it stands, but convertible in 6 days instead of 15.</div>
+<div class="v ok"><b>Rebuilt plan reaches</b><span class="big">~219 / 300</span>55 of 75 questions, in roughly the same number of study hours, because the added chapters are the cheap ones.</div>
+<div class="v ok"><b>Realistic January net</b><span class="big">105&ndash;130</span>At a believable 55&ndash;65% conversion. That is the KNIT Sultanpur / MMMUT CSE band for OBC home state &mdash; a real government seat.</div>
+</div>
+
+<h2>What the original gets right &mdash; keep all of this</h2>
+<div class="grid2">
+<div class="v ok"><b>Study mechanics</b>The solving ladder, the K/S/A/T error taxonomy, reattempts at 1/3/7 days, and the rule that watched solutions never count as independent solves. This is better than most paid coaching plans. Carry it over unchanged.</div>
+<div class="v ok"><b>Honesty</b>It explicitly refuses to promise a percentile or a college, flags that shift frequency varies, and admits timestamps are unverified. Trust a plan that does this.</div>
+<div class="v ok"><b>Diagnostics</b>"7+ of the last 10 independent correct &rarr; move on; 4&ndash;6 &rarr; short repair; 0&ndash;3 &rarr; fix the prerequisite." Use exactly this rule in the rebuilt plan too.</div>
+<div class="v ok"><b>Build quality</b>All 32 YouTube lectures are live, the five NTA paper PDFs return HTTP 200, and the exam dates (20, 21, 22, 23, 24 and 28 Jan 2027) match NTA's 24 October 2026 notice.</div>
+</div>
+
+<h2>What is actually wrong</h2>
+<table><thead><tr><th>Problem</th><th>Cost</th><th>Fix</th></tr></thead><tbody>
+<tr><td><b>Optics is skipped</b></td><td class="num">~12 marks</td><td class="sm">Ray + Wave Optics ran 56 questions across 2026 shifts &mdash; about 3 per paper. It is formula-driven (mirror/lens formula, fringe width) and one of the cheapest chapters in Physics. Skipping it while spending two full days on Statistics is the plan's single clearest misallocation.</td></tr>
+<tr><td><b>p-Block and s-Block are skipped</b></td><td class="num">~12 marks</td><td class="sm">Pure NCERT memorisation, 2&ndash;3 questions a paper, and no prerequisites whatsoever. For someone who has forgotten everything, this is the highest marks-per-hour content in the entire syllabus.</td></tr>
+<tr><td><b>Organic stops at "Basic GOC"</b></td><td class="num">~20 marks</td><td class="sm">Haloalkanes, Alcohols/Phenols/Ethers, Aldehydes/Ketones/Acids and Amines are ~5 questions a paper and are largely a reagent-to-product memory table, not deep theory. Learnable in ~14 hours at a usable level.</td></tr>
+<tr><td><b>Maths skips its most frequent chapter</b></td><td class="num">~18 marks</td><td class="sm">Sets/Relations/Functions was the <b>#1 Maths chapter in 2026 Session 1</b> (15 questions). P&amp;C (14), Probability (9), Binomial (8) and Complex Numbers (9) are all absent too &mdash; all cheap, all formula-based.</td></tr>
+<tr><td><b>Time is inverted</b></td><td class="num">structural</td><td class="sm">Maths gets the most daily minutes (120) but has the <i>lowest</i> reachable ceiling (~30 marks). Chemistry, the most memorisable subject and your best scoring bet, gets the same as Physics. Flip it: Chemistry 140 / Physics 120 / Maths 100.</td></tr>
+<tr><td><b>Only 5 mocks, badly spaced</b></td><td class="num">structural</td><td class="sm">There is an 18-day hole between 20 Dec and 7 Jan with no full paper. And rationing yourself to five 2026 papers is artificial &mdash; 2023&ndash;2026 gives you 60+ shift papers. Take 10, and take them <b>at your real shift time</b>.</td></tr>
+<tr><td><b>The 40-minute video cap is impossible</b></td><td class="num">structural</td><td class="sm">A Vora one-shot on Modern Physics runs 3+ hours. "First pass in 2 days with &le;40 min video/day" cannot work from zero. Either watch at 1.75&ndash;2x and skip solved examples, or accept ~90 min of video on a genuine first-pass day.</td></tr>
+<tr><td><b>Session 2 does not exist in the plan</b></td><td class="num">~50 marks</td><td class="sm">JEE Main Session 2 is <b>2&ndash;7 April 2027</b> and UPTAC uses your <b>best of the two</b>. The plan stops dead on 19 January. That is 70 further days of preparation left unplanned.</td></tr>
+<tr><td><b>No buffer days</b></td><td class="num">risk</td><td class="sm">50 consecutive days with zero slack. One fever and the chain breaks. Build in a half-day float every Sunday and a written rule for what to drop when you fall behind.</td></tr>
+</tbody></table>
+
+<div class="callout">
+<h4>One eligibility fact the planner never mentions</h4>
+<p>With <b>66.8%</b> in Class 12 you are <b>comfortably eligible for UPTAC</b> &mdash; it needs only 45% in PCM for General/OBC/EWS, plus UP domicile. You are fine.</p>
+<p>But you are <b>not</b> eligible for NITs, IIITs or GFTIs through JoSAA/CSAB. That route needs 75% aggregate (65% only for SC/ST/PwD) <i>or</i> a place in your board's category-wise top 20 percentile &mdash; the UP Board OBC-NCL cut-off has historically sat around 72%. So target UPTAC with full conviction and do not waste emotional energy on NIT choice lists. The only way to reopen that door would be a Class 12 improvement exam, which would collide head-on with your Session 2 preparation. Not worth it.</p>
+</div>
+
+<h2>Rebuilt chapter list &mdash; Chemistry first, because it pays best</h2>
+<p class="sm">Question counts are my estimates from 2024&ndash;2026 shift data. NTA never publishes weightage, so treat these as priorities, not promises.</p>
+<h3 style="margin-top:18px">Chemistry &mdash; 140 min/day, your highest-scoring subject</h3>
+<table class="ct"><thead><tr><th>Dates</th><th>Chapter</th><th>What to actually do</th><th>Avg Q / paper</th><th></th></tr></thead><tbody><tr><td class='nw'>01 Dec</td><td><b>Mole Concept  [you have done theory]</b></td><td class='sm'>PYQ CONSOLIDATION ONLY. No lecture. Go straight to 25 mixed PYQs: limiting reagent, % yield, concentration. Theory only re-opens if a question exposes a gap</td><td class='num'>0.9</td><td><span class="b done">THEORY DONE</span></td></tr><tr><td class='nw'>02-03 Dec</td><td><b>Structure of Atom  [you have done theory]</b></td><td class='sm'>PYQ-LED VERIFY. You explicitly solved no questions here. Day 1 quantum numbers + configurations by writing, Day 2 timed PYQs. No re-watching</td><td class='num'>1.4</td><td><span class="b done">THEORY DONE</span></td></tr><tr><td class='nw'>04-05 Dec</td><td><b>Periodic Table &amp; Trends</b></td><td class='sm'>Size, IE, EA, EN, anomalies plus the exception list. NCERT lines verbatim</td><td class='num'>1.1</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>06-08 Dec</td><td><b>Chemical Bonding &amp; Molecular Structure</b></td><td class='sm'>Lewis, VSEPR shapes, hybridisation, MOT bond order, H-bonding</td><td class='num'>1.9</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>09-13 Dec</td><td><b>Coordination Compounds (High Weightage)</b></td><td class='sm'>NCERT lines only: compounds, anomalies, uses</td><td class='num'>0.6</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>14-16 Dec</td><td><b>d- and f-Block Elements</b></td><td class='sm'>Pure NCERT reading. Compounds, oxides, oxoacids, anomalies, structures</td><td class='num'>2.2</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>15-17 Dec</td><td><b>Coordination Compounds</b></td><td class='sm'>Nomenclature, isomerism, VBT/CFT, colour, magnetic moment</td><td class='num'>2.0</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>18-19 Dec</td><td><b>d- and f-Block</b></td><td class='sm'>Configurations, oxidation states, KMnO4/K2Cr2O7, lanthanoid contraction</td><td class='num'>1.4</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>20-22 Dec</td><td><b>GOC (electronic effects)</b></td><td class='sm'>Inductive, resonance, hyperconjugation, stability, acidity/basicity order</td><td class='num'>1.4</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>23-25 Dec</td><td><b>Hydrocarbons + Haloalkanes/Haloarenes</b></td><td class='sm'>Reagent table approach. SN1/SN2, elimination, aromatic substitution</td><td class='num'>1.4</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>26-28 Dec</td><td><b>Alcohols/Phenols/Ethers + Aldehydes/Ketones/Acids</b></td><td class='sm'>Named reactions as a reagent-to-product table. Distinguishing tests</td><td class='num'>1.9</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>29-30 Dec</td><td><b>Amines + Biomolecules</b></td><td class='sm'>Basicity order, diazonium, carbohydrates, proteins, nucleic acids, vitamins</td><td class='num'>1.6</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>31 Dec-01 Jan</td><td><b>Chemical Kinetics</b></td><td class='sm'>Order, rate law, zero/first order, half-life, Arrhenius</td><td class='num'>0.9</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>02-03 Jan</td><td><b>Thermodynamics &amp; Thermochemistry</b></td><td class='sm'>Small formula set, very repetitive patterns. Enthalpy, Hess law, entropy, Gibbs</td><td class='num'>1.5</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>04-05 Jan</td><td><b>Solutions</b></td><td class='sm'>Concentration, Raoult, colligative properties, van&#x27;t Hoff factor</td><td class='num'>0.9</td><td><span class="b keep">kept</span></td></tr><tr class='tot'><td></td><td><b>Chemistry ceiling</b></td><td class='sm'>If every one of these questions is answered correctly</td><td class='num'><b>21.1 Q &asymp; 84 marks</b></td><td></td></tr></tbody></table>
+<h3 style="margin-top:18px">Physics &mdash; 120 min/day</h3>
+<table class="ct"><thead><tr><th>Dates</th><th>Chapter</th><th>What to actually do</th><th>Avg Q / paper</th><th></th></tr></thead><tbody><tr><td class='nw'>01-02 Dec</td><td><b>Units, Dimensions, Errors + Maths tools</b></td><td class='sm'>Dimensional analysis, significant figures, error propagation, graphs</td><td class='num'>0.9</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>03-04 Dec</td><td><b>Modern Physics  [you have done theory]</b></td><td class='sm'>PYQ CONSOLIDATION. Dual Nature, Atoms and Nuclei theory is already seen and you solved nothing. Two days of pure timed PYQs: photoelectric graphs, Bohr transitions, binding energy</td><td class='num'>2.4</td><td><span class="b done">THEORY DONE</span></td></tr><tr><td class='nw'>05-06 Dec</td><td><b>Semiconductors &amp; Logic Gates (No Transistors)</b></td><td class='sm'>p-n junction, biasing, rectifier, Zener, truth tables</td><td class='num'>0.9</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>07-09 Dec</td><td><b>Current Electricity</b></td><td class='sm'>Ohm, resistivity, series/parallel, Kirchhoff, cells, meter bridge</td><td class='num'>1.5</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>10-12 Dec</td><td><b>Electrostatics</b></td><td class='sm'>Coulomb, field, dipole, Gauss, potential, energy</td><td class='num'>1.4</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>13-14 Dec</td><td><b>Capacitance</b></td><td class='sm'>Parallel plate, dielectrics, combinations, stored energy</td><td class='num'>0.8</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>15-17 Dec</td><td><b>Ray Optics</b></td><td class='sm'>Mirror/lens formula, refraction, TIR, prism, optical instruments</td><td class='num'>1.6</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>18-20 Dec</td><td><b>Wave Optics</b></td><td class='sm'>YDSE fringe width, path difference, diffraction, polarisation</td><td class='num'>1.4</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>21-23 Dec</td><td><b>KTG + Thermodynamics</b></td><td class='sm'>Rms speed, equipartition, first law, isothermal/adiabatic, cycles</td><td class='num'>2.0</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>24-25 Dec</td><td><b>Gravitation</b></td><td class='sm'>Field, potential, g variation, satellites, escape speed, Kepler</td><td class='num'>0.9</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>26-28 Dec</td><td><b>Magnetic Effects of Current</b></td><td class='sm'>Biot-Savart results, force on charge/wire, solenoid, torque on loop</td><td class='num'>1.3</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>29-31 Dec</td><td><b>Alternating Current (+ minimal EMI)</b></td><td class='sm'>Rms/peak, reactance, impedance, LCR resonance, power factor, transformer</td><td class='num'>1.2</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>01 Jan</td><td><b>EM Waves</b></td><td class='sm'>Spectrum order, properties, displacement current, energy density</td><td class='num'>0.9</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>02-05 Jan</td><td><b>Simple Harmonic Motion</b></td><td class='sm'>Spring and pendulum standard results, energy, phase. Also repairs your AC phase intuition</td><td class='num'>0.9</td><td><span class="b add">ADDED</span></td></tr><tr class='tot'><td></td><td><b>Physics ceiling</b></td><td class='sm'>If every one of these questions is answered correctly</td><td class='num'><b>18.1 Q &asymp; 72 marks</b></td><td></td></tr></tbody></table>
+<h3 style="margin-top:18px">Mathematics &mdash; 100 min/day</h3>
+<table class="ct"><thead><tr><th>Dates</th><th>Chapter</th><th>What to actually do</th><th>Avg Q / paper</th><th></th></tr></thead><tbody><tr><td class='nw'>01-02 Dec</td><td><b>Basic Maths, Logs, Indices</b></td><td class='sm'>Algebra repair layer. Not a scoring chapter - a prerequisite</td><td class='num'>0.3</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>03-04 Dec</td><td><b>Matrices &amp; Determinants  [you have done theory]</b></td><td class='sm'>PYQ ONLY. You said no questions solved - that is the entire gap. Two days of timed sets: adjoint/inverse, system of equations, property selection</td><td class='num'>1.4</td><td><span class="b done">THEORY DONE</span></td></tr><tr><td class='nw'>05-07 Dec</td><td><b>Quadratic Equations + Complex Numbers</b></td><td class='sm'>Roots, discriminant, transformed roots; modulus, argument, cube roots</td><td class='num'>2.1</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>08-09 Dec</td><td><b>Sets, Relations &amp; Functions</b></td><td class='sm'>Highest-frequency Maths chapter in 2026 S1. Domain/range, types, composition</td><td class='num'>1.7</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>10-11 Dec</td><td><b>Sequence &amp; Series</b></td><td class='sm'>AP, GP, AGP, standard sums, AM-GM</td><td class='num'>1.6</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>12-13 Dec</td><td><b>Binomial Theorem</b></td><td class='sm'>General term, middle term, coefficient problems, standard sums</td><td class='num'>0.9</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>14-15 Dec</td><td><b>Statistics</b></td><td class='sm'>Mean, variance, SD, change of origin/scale, grouped data</td><td class='num'>0.8</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>16-18 Dec</td><td><b>Vector Algebra</b></td><td class='sm'>Dot, cross, projection, area, scalar triple product</td><td class='num'>1.6</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>19-21 Dec</td><td><b>3D Geometry (lines; planes optional)</b></td><td class='sm'>DRs/DCs, line equations, angle, shortest distance, skew lines</td><td class='num'>1.0</td><td><span class="b keep">kept</span></td></tr><tr><td class='nw'>22-24 Dec</td><td><b>Permutations &amp; Combinations</b></td><td class='sm'>Arrangements, selections, grouping, standard models</td><td class='num'>1.6</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>25-27 Dec</td><td><b>Probability</b></td><td class='sm'>Conditional, Bayes, binomial distribution, mean/variance</td><td class='num'>1.0</td><td><span class="b add">ADDED</span></td></tr><tr><td class='nw'>28-31 Dec</td><td><b>Straight Lines + Circles</b></td><td class='sm'>Slope forms, distance, angle bisector; circle equation, tangent, chord. Skip conics</td><td class='num'>1.5</td><td><span class="b add">ADDED</span></td></tr><tr class='tot'><td></td><td><b>Maths ceiling</b></td><td class='sm'>If every one of these questions is answered correctly</td><td class='num'><b>15.5 Q &asymp; 62 marks</b></td><td></td></tr></tbody></table>
+
+<div class="v ok" style="margin-top:14px"><b>Combined ceiling</b><span class="big">55 of 75 questions &asymp; 219 marks</span>versus roughly 35 questions / 140 marks in the original plan &mdash; achieved in the same ~300 study hours, because every chapter added is a low-hour, high-frequency one and the over-funded Maths block was trimmed.</div>
+
+<h2>Deliberately dropped &mdash; and why that is correct</h2>
+<p class="sm">The original plan was <b>right</b> to cut mechanics and calculus. Do not feel guilty about these. They are the honest price of a 50-day run, not a failure of ambition.</p>
+<table><thead><tr><th>Subject</th><th>Dropped</th><th>Q/paper given up</th><th>Reason</th></tr></thead><tbody><tr><td class='nw'>Physics</td><td>Mechanics: Kinematics, NLM, Work-Energy-Power, Rotation, SHM, Waves, Fluids</td><td class='num'>~6.5</td><td class='sm'>Hardest to build from zero and the highest hours per mark. With 50 days this is the correct sacrifice, even though it hurts.</td></tr><tr><td class='nw'>Physics</td><td>EMI (full), Magnetism &amp; Matter</td><td class='num'>~1.0</td><td class='sm'>Partially covered through the AC block already. Low marginal return.</td></tr><tr><td class='nw'>Chemistry</td><td>Thermodynamics &amp; Thermochemistry, Equilibrium, Electrochemistry, Redox</td><td class='num'>~4.5</td><td class='sm'>Formula-heavy and algebra-hungry. First items on the stretch list below if your mocks run ahead of plan.</td></tr><tr><td class='nw'>Chemistry</td><td>Solid State, Surface Chemistry, Metallurgy, Everyday Chemistry</td><td class='num'>~1.0</td><td class='sm'>Low and inconsistent frequency in the current syllabus.</td></tr><tr><td class='nw'>Maths</td><td>Calculus: Limits, Continuity, Differentiation, AOD, Integration, Area, Diff. Eq.</td><td class='num'>~5.0</td><td class='sm'>The biggest single Maths block but needs 40h+ and a solid algebra base. Not buildable from zero in 50 days alongside everything else.</td></tr><tr><td class='nw'>Maths</td><td>Coordinate Geometry: Parabola, Ellipse, Hyperbola (conics)</td><td class='num'>~2.2</td><td class='sm'>Each conic needs its own formula set for roughly 0.7 questions. Worst ratio in Maths. Straight lines and circles are now kept.</td></tr><tr><td class='nw'>Maths</td><td>Trigonometry, ITF</td><td class='num'>~1.7</td><td class='sm'>Trig identities still get repaired inside the Vectors and 3D blocks, so you are not fully blind here.</td></tr></tbody></table>
+
+<h2>Where each score actually lands you in UPTAC</h2>
+<p class="sm">Closing ranks are JEE Main All India CRL from UPTAC 2025 counselling. Cut-offs move several thousand ranks a year, so read these as bands. OBC figures are home-state.</p>
+<table><thead><tr><th>College</th><th>Branch</th><th>2025 CR (Gen HS)</th><th>2025 CR (OBC HS)</th><th>Marks needed</th><th>Verdict for you</th></tr></thead><tbody><tr><td><b>HBTU Kanpur</b></td><td>CSE</td><td class='num'>~20,000</td><td class='num'>~25-30,000</td><td class='num hi'>~150-165</td><td class='sm'>Out of reach in a 50-day run. Still worth a slot low on your choice list.</td></tr><tr><td><b>IET Lucknow</b></td><td>CSE / CSE-AI</td><td class='num'>32,075 - 40,786</td><td class='num'>38,500 (R1) to ~56,000 (R3+)</td><td class='num hi'>~125-140</td><td class='sm'>Reachable only at the very top of your range, via later counselling rounds.</td></tr><tr><td><b>KNIT Sultanpur</b></td><td>CSE</td><td class='num'>51,759</td><td class='num'>60,617</td><td class='num hi'>~112-125</td><td class='sm'>The sweet spot the January plan should aim at.</td></tr><tr><td><b>MMMUT Gorakhpur</b></td><td>CSE</td><td class='num'>62,179</td><td class='num'>~70-85,000</td><td class='num hi'>~100-115</td><td class='sm'>Very realistic with a disciplined January.</td></tr><tr><td><b>BIET Jhansi / IERT Prayagraj</b></td><td>CSE</td><td class='num'>~90,000-1,10,000</td><td class='num'>~1,10,000-1,35,000</td><td class='num hi'>~85-100</td><td class='sm'>Safety net among government colleges.</td></tr><tr><td><b>AKGEC / KIET / JSS Noida / ABES</b></td><td>CSE</td><td class='num'>1,00,000-2,50,000</td><td class='num'>similar</td><td class='num hi'>~55-85</td><td class='sm'>Private but placement-respectable. Always keep in the choice list.</td></tr></tbody></table>
+
+<div class="callout">
+<h4>You have chosen January only. Here is what that changes.</h4>
+<p><b>Said once, then dropped:</b> Session 2 costs about Rs 1,000, runs 2&ndash;7 April 2027, and UPTAC simply takes whichever score is higher. There is no downside to holding it as insurance &mdash; you can decide in March whether to actually sit it. Registration opens around 5 January 2027. Filing it does not oblige you to appear. That is the last you will hear about it on this page.</p>
+<p><b>What single-attempt actually changes in the plan:</b></p>
+<ul>
+<li><b>Nothing deferred ever gets studied.</b> So Straight Lines and Circles have been pulled back into the core plan (29&ndash;31 Dec) &mdash; about 1.5 questions a paper for roughly 8 hours, the best remaining value in your weakest subject. Everything else stays cut, deliberately.</li>
+<li><b>Mocks stop being diagnostics and become dress rehearsals.</b> All 10 of them. Same shift time, same 3-hour sitting, no pauses, no phone. The number that matters is not your score but whether your <i>attempt count</i> and <i>accuracy</i> are stable across the last four.</li>
+<li><b>Attempt strategy gets more conservative, not less.</b> People with a second attempt can gamble. You cannot. Every blind guess is &minus;1 against a score you only get to set once.</li>
+<li><b>The admissions hedge moves earlier.</b> With one score, you protect the outcome on the counselling side instead &mdash; CUET UG and a long UPTAC choice list. Details below.</li>
+<li><b>No heroics in the last week.</b> 17&ndash;18 January is repair only and 19 January is a genuine taper. Cramming a new chapter in the final 72 hours has cost more candidates marks than it has ever gained.</li>
+</ul>
+</div>
+
+<h2>Stretch list &mdash; only if your mocks say you are ahead</h2>
+<p class="sm">Use these in strict order, and only if two consecutive mocks show you converting above 65% on what you already know. If accuracy is below that, adding chapters makes your score <b>worse</b>, not better. Depth beats breadth when you only get one paper.</p>
+<table><thead><tr><th>#</th><th>Add</th><th>Hours</th><th>Q/paper</th><th>Why it is next</th></tr></thead><tbody>
+<tr><td class="num">1</td><td><b>Chemistry: Thermodynamics &amp; Thermochemistry</b></td><td class="num">~7</td><td class="num">1.5</td><td class="sm">Small formula set, highly repetitive question patterns, no new theory load.</td></tr>
+<tr><td class="num">2</td><td><b>Chemistry: Electrochemistry</b></td><td class="num">~6</td><td class="num">1.3</td><td class="sm">Nernst equation, conductance, electrolysis. Almost entirely plug-in numericals.</td></tr>
+<tr><td class="num">3</td><td><b>Physics: SHM</b></td><td class="num">~7</td><td class="num">0.9</td><td class="sm">Standard spring/pendulum results. Also repairs your AC phase intuition.</td></tr>
+<tr><td class="num">4</td><td><b>Chemistry: Ionic &amp; Chemical Equilibrium</b></td><td class="num">~9</td><td class="num">1.5</td><td class="sm">pH, buffers, Ksp, Le Chatelier. Heavier algebra, so it ranks below the others.</td></tr>
+<tr><td class="num">5</td><td><b>Maths: Limits &amp; Differentiation only</b></td><td class="num">~12</td><td class="num">1.3</td><td class="sm">The entry slice of calculus. Do not open integration or AOD at this stage.</td></tr>
+</tbody></table>
+
+<h2>Exam-hall arithmetic &mdash; rehearse this, not vibes</h2>
+<div class="grid2">
+<div class="v"><b>The maths of your target</b>With +4 / &minus;1 and ~55 reachable questions, aim for <b>42&ndash;48 attempts</b>, not 75. Example: 44 attempted, 33 correct, 11 wrong &rarr; 132 &minus; 11 = <b>121 net</b>. Chasing 60 attempts with 20 wrong gives you 160 &minus; 20 = 140 only if you somehow got 40 right &mdash; which you will not. Restraint is worth more marks than speed.</div>
+<div class="v"><b>Order and clock</b>Chemistry first (40 min) &rarr; Physics (70 min) &rarr; Maths (65 min) &rarr; 5 min review. Chemistry first banks your most certain marks while fresh. Two passes per section: first pass only takes questions you recognise within 15 seconds; second pass attacks the rest.</div>
+<div class="v"><b>The skip rule</b>Unfamiliar setup and no first equation within 20 seconds &rarr; leave it, permanently. A blind guess on a 4-option MCQ is &minus;1 three times out of four. Only guess when you have genuinely eliminated two options.</div>
+<div class="v wa"><b>Shift rehearsal</b>Your city slip lands 30 Dec and admit card 13 Jan. Until then alternate mocks between 9 AM and 3 PM starts. After 13 Jan, every remaining mock runs at your exact slot time, in one sitting, no phone.</div>
+</div>
+
+<h2>The 50-day calendar</h2>
+<nav>
+<a href="question-bank.html" style="background:#0b5fa5; color:white; padding:6px 12px; border-radius:7px; text-decoration:none; font-size:0.85rem; font-weight:600;">🎯 2,000+ PYQ Question Bank</a>
+<button class="on" data-f="all">All days</button>
+<button data-f="mock">Mocks only</button>
+<button data-f="test">Part tests</button>
+<button data-f="todo">Unfinished</button>
+<button id="jump">Jump to today</button>
+<button onclick="window.print()">Print</button>
+<span id="prog"></span>
+</nav>
+<p class="sm">Checkboxes save in this browser only. On a mock or test day the subject blocks are replaced by the paper &mdash; do not try to do both.</p>
+<article class="ph1" data-k="ph1" id="d1">
+<header><label><input type="checkbox" data-key="v2-2026-12-01"><span class="dn">DAY 01</span></label>
+<h3>Tuesday, 01 December 2026</h3><em>Ramp-up</em></header>
+<p class="bud">300 min - Chemistry 110 / Physics 90 / Maths 70 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Mole Concept  [you have done theory]</b><p>PYQ CONSOLIDATION ONLY. No lecture. Go straight to 25 mixed PYQs: limiting reagent, % yield, concentration. Theory only re-opens if a question exposes a gap</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Units, Dimensions, Errors + Maths tools</b><p>Dimensional analysis, significant figures, error propagation, graphs</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Basic Maths, Logs, Indices</b><p>Algebra repair layer. Not a scoring chapter - a prerequisite</p></div></div></div></article><article class="ph1" data-k="ph1" id="d2">
+<header><label><input type="checkbox" data-key="v2-2026-12-02"><span class="dn">DAY 02</span></label>
+<h3>Wednesday, 02 December 2026</h3><em>Ramp-up</em></header>
+<p class="bud">300 min - Chemistry 110 / Physics 90 / Maths 70 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Structure of Atom  [you have done theory]</b><p>PYQ-LED VERIFY. You explicitly solved no questions here. Day 1 quantum numbers + configurations by writing, Day 2 timed PYQs. No re-watching</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Units, Dimensions, Errors + Maths tools</b><p>Dimensional analysis, significant figures, error propagation, graphs</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Basic Maths, Logs, Indices</b><p>Algebra repair layer. Not a scoring chapter - a prerequisite</p></div></div></div></article><article class="ph1" data-k="ph1" id="d3">
+<header><label><input type="checkbox" data-key="v2-2026-12-03"><span class="dn">DAY 03</span></label>
+<h3>Thursday, 03 December 2026</h3><em>Ramp-up</em></header>
+<p class="bud">300 min - Chemistry 110 / Physics 90 / Maths 70 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Structure of Atom  [you have done theory]</b><p>PYQ-LED VERIFY. You explicitly solved no questions here. Day 1 quantum numbers + configurations by writing, Day 2 timed PYQs. No re-watching</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Modern Physics  [you have done theory]</b><p>PYQ CONSOLIDATION. Dual Nature, Atoms and Nuclei theory is already seen and you solved nothing. Two days of pure timed PYQs: photoelectric graphs, Bohr transitions, binding energy</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Matrices &amp; Determinants  [you have done theory]</b><p>PYQ ONLY. You said no questions solved - that is the entire gap. Two days of timed sets: adjoint/inverse, system of equations, property selection</p></div></div></div></article><article class="ph1" data-k="ph1" id="d4">
+<header><label><input type="checkbox" data-key="v2-2026-12-04"><span class="dn">DAY 04</span></label>
+<h3>Friday, 04 December 2026</h3><em>Ramp-up</em></header>
+<p class="bud">300 min - Chemistry 110 / Physics 90 / Maths 70 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Periodic Table &amp; Trends</b><p>Size, IE, EA, EN, anomalies plus the exception list. NCERT lines verbatim</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Modern Physics  [you have done theory]</b><p>PYQ CONSOLIDATION. Dual Nature, Atoms and Nuclei theory is already seen and you solved nothing. Two days of pure timed PYQs: photoelectric graphs, Bohr transitions, binding energy</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Matrices &amp; Determinants  [you have done theory]</b><p>PYQ ONLY. You said no questions solved - that is the entire gap. Two days of timed sets: adjoint/inverse, system of equations, property selection</p></div></div></div></article><article class="ph1" data-k="ph1" id="d5">
+<header><label><input type="checkbox" data-key="v2-2026-12-05"><span class="dn">DAY 05</span></label>
+<h3>Saturday, 05 December 2026</h3><em>Ramp-up</em></header>
+<p class="bud">300 min - Chemistry 110 / Physics 90 / Maths 70 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Periodic Table &amp; Trends</b><p>Size, IE, EA, EN, anomalies plus the exception list. NCERT lines verbatim</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Semiconductors &amp; Logic Gates (No Transistors)</b><p>p-n junction, biasing, rectifier, Zener, truth tables</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Quadratic Equations + Complex Numbers</b><p>Roots, discriminant, transformed roots; modulus, argument, cube roots</p></div></div></div></article><article class="ph1" data-k="ph1" id="d6">
+<header><label><input type="checkbox" data-key="v2-2026-12-06"><span class="dn">DAY 06</span></label>
+<h3>Sunday, 06 December 2026</h3><em>Ramp-up</em></header>
+<p class="bud">300 min - Chemistry 110 / Physics 90 / Maths 70 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Chemical Bonding &amp; Molecular Structure</b><p>Lewis, VSEPR shapes, hybridisation, MOT bond order, H-bonding</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Semiconductors &amp; Logic Gates (No Transistors)</b><p>p-n junction, biasing, rectifier, Zener, truth tables</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Quadratic Equations + Complex Numbers</b><p>Roots, discriminant, transformed roots; modulus, argument, cube roots</p></div></div></div></article><article class="test" data-k="test" id="d7">
+<header><label><input type="checkbox" data-key="v2-2026-12-07"><span class="dn">DAY 07</span></label>
+<h3>Monday, 07 December 2026</h3><em>Part test</em></header>
+<p class="bud">360 min - 120 test + 90 analysis + 120 repair + 30 recall. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Timed part test</span><div><b>Part test 1 - everything up to 6 Dec (3 x 30 min sections)</b><p>Test + 90 min analysis + remaining time on targeted repair. Classify every error as K (knowledge), S (setup), A (algebra), T (timing).</p></div></div></div></article><article class="ph2" data-k="ph2" id="d8">
+<header><label><input type="checkbox" data-key="v2-2026-12-08"><span class="dn">DAY 08</span></label>
+<h3>Tuesday, 08 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Chemical Bonding &amp; Molecular Structure</b><p>Lewis, VSEPR shapes, hybridisation, MOT bond order, H-bonding</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Current Electricity</b><p>Ohm, resistivity, series/parallel, Kirchhoff, cells, meter bridge</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Sets, Relations &amp; Functions</b><p>Highest-frequency Maths chapter in 2026 S1. Domain/range, types, composition</p></div></div></div></article><article class="ph2" data-k="ph2" id="d9">
+<header><label><input type="checkbox" data-key="v2-2026-12-09"><span class="dn">DAY 09</span></label>
+<h3>Wednesday, 09 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>s-Block + Hydrogen</b><p>NCERT lines only: compounds, anomalies, uses</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Current Electricity</b><p>Ohm, resistivity, series/parallel, Kirchhoff, cells, meter bridge</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Sets, Relations &amp; Functions</b><p>Highest-frequency Maths chapter in 2026 S1. Domain/range, types, composition</p></div></div></div></article><article class="ph2" data-k="ph2" id="d10">
+<header><label><input type="checkbox" data-key="v2-2026-12-10"><span class="dn">DAY 10</span></label>
+<h3>Thursday, 10 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>s-Block + Hydrogen</b><p>NCERT lines only: compounds, anomalies, uses</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Electrostatics</b><p>Coulomb, field, dipole, Gauss, potential, energy</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Sequence &amp; Series</b><p>AP, GP, AGP, standard sums, AM-GM</p></div></div></div></article><article class="ph2" data-k="ph2" id="d11">
+<header><label><input type="checkbox" data-key="v2-2026-12-11"><span class="dn">DAY 11</span></label>
+<h3>Friday, 11 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>p-Block (Groups 13-18)</b><p>Pure NCERT reading. Compounds, oxides, oxoacids, anomalies, structures</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Electrostatics</b><p>Coulomb, field, dipole, Gauss, potential, energy</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Sequence &amp; Series</b><p>AP, GP, AGP, standard sums, AM-GM</p></div></div></div></article><article class="ph2" data-k="ph2" id="d12">
+<header><label><input type="checkbox" data-key="v2-2026-12-12"><span class="dn">DAY 12</span></label>
+<h3>Saturday, 12 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>p-Block (Groups 13-18)</b><p>Pure NCERT reading. Compounds, oxides, oxoacids, anomalies, structures</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Electrostatics</b><p>Coulomb, field, dipole, Gauss, potential, energy</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Binomial Theorem</b><p>General term, middle term, coefficient problems, standard sums</p></div></div></div></article><article class="mock" data-k="mock" id="d13">
+<header><label><input type="checkbox" data-key="v2-2026-12-13"><span class="dn">DAY 13</span></label>
+<h3>Sunday, 13 December 2026</h3><em>Mock 1</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 1 - JEE Main 2024 Session 1 - 27 Jan Shift 1</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph2" data-k="ph2" id="d14">
+<header><label><input type="checkbox" data-key="v2-2026-12-14"><span class="dn">DAY 14</span></label>
+<h3>Monday, 14 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>p-Block (Groups 13-18)</b><p>Pure NCERT reading. Compounds, oxides, oxoacids, anomalies, structures</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Capacitance</b><p>Parallel plate, dielectrics, combinations, stored energy</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Statistics</b><p>Mean, variance, SD, change of origin/scale, grouped data</p></div></div></div></article><article class="ph2" data-k="ph2" id="d15">
+<header><label><input type="checkbox" data-key="v2-2026-12-15"><span class="dn">DAY 15</span></label>
+<h3>Tuesday, 15 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Coordination Compounds</b><p>Nomenclature, isomerism, VBT/CFT, colour, magnetic moment</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Ray Optics</b><p>Mirror/lens formula, refraction, TIR, prism, optical instruments</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Statistics</b><p>Mean, variance, SD, change of origin/scale, grouped data</p></div></div></div></article><article class="ph2" data-k="ph2" id="d16">
+<header><label><input type="checkbox" data-key="v2-2026-12-16"><span class="dn">DAY 16</span></label>
+<h3>Wednesday, 16 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Coordination Compounds</b><p>Nomenclature, isomerism, VBT/CFT, colour, magnetic moment</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Ray Optics</b><p>Mirror/lens formula, refraction, TIR, prism, optical instruments</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Vector Algebra</b><p>Dot, cross, projection, area, scalar triple product</p></div></div></div></article><article class="test" data-k="test" id="d17">
+<header><label><input type="checkbox" data-key="v2-2026-12-17"><span class="dn">DAY 17</span></label>
+<h3>Thursday, 17 December 2026</h3><em>Part test</em></header>
+<p class="bud">360 min - 120 test + 90 analysis + 120 repair + 30 recall. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Timed part test</span><div><b>Part test 2 - everything up to 16 Dec (3 x 40 min sections)</b><p>Test + 90 min analysis + remaining time on targeted repair. Classify every error as K (knowledge), S (setup), A (algebra), T (timing).</p></div></div></div></article><article class="ph2" data-k="ph2" id="d18">
+<header><label><input type="checkbox" data-key="v2-2026-12-18"><span class="dn">DAY 18</span></label>
+<h3>Friday, 18 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>d- and f-Block</b><p>Configurations, oxidation states, KMnO4/K2Cr2O7, lanthanoid contraction</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Wave Optics</b><p>YDSE fringe width, path difference, diffraction, polarisation</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Vector Algebra</b><p>Dot, cross, projection, area, scalar triple product</p></div></div></div></article><article class="ph2" data-k="ph2" id="d19">
+<header><label><input type="checkbox" data-key="v2-2026-12-19"><span class="dn">DAY 19</span></label>
+<h3>Saturday, 19 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>d- and f-Block</b><p>Configurations, oxidation states, KMnO4/K2Cr2O7, lanthanoid contraction</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Wave Optics</b><p>YDSE fringe width, path difference, diffraction, polarisation</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>3D Geometry (lines; planes optional)</b><p>DRs/DCs, line equations, angle, shortest distance, skew lines</p></div></div></div></article><article class="mock" data-k="mock" id="d20">
+<header><label><input type="checkbox" data-key="v2-2026-12-20"><span class="dn">DAY 20</span></label>
+<h3>Sunday, 20 December 2026</h3><em>Mock 2</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 2 - JEE Main 2024 Session 1 - 30 Jan Shift 2</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph2" data-k="ph2" id="d21">
+<header><label><input type="checkbox" data-key="v2-2026-12-21"><span class="dn">DAY 21</span></label>
+<h3>Monday, 21 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>GOC (electronic effects)</b><p>Inductive, resonance, hyperconjugation, stability, acidity/basicity order</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>KTG + Thermodynamics</b><p>Rms speed, equipartition, first law, isothermal/adiabatic, cycles</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>3D Geometry (lines; planes optional)</b><p>DRs/DCs, line equations, angle, shortest distance, skew lines</p></div></div></div></article><article class="ph2" data-k="ph2" id="d22">
+<header><label><input type="checkbox" data-key="v2-2026-12-22"><span class="dn">DAY 22</span></label>
+<h3>Tuesday, 22 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>GOC (electronic effects)</b><p>Inductive, resonance, hyperconjugation, stability, acidity/basicity order</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>KTG + Thermodynamics</b><p>Rms speed, equipartition, first law, isothermal/adiabatic, cycles</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Permutations &amp; Combinations</b><p>Arrangements, selections, grouping, standard models</p></div></div></div></article><article class="ph2" data-k="ph2" id="d23">
+<header><label><input type="checkbox" data-key="v2-2026-12-23"><span class="dn">DAY 23</span></label>
+<h3>Wednesday, 23 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Hydrocarbons + Haloalkanes/Haloarenes</b><p>Reagent table approach. SN1/SN2, elimination, aromatic substitution</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>KTG + Thermodynamics</b><p>Rms speed, equipartition, first law, isothermal/adiabatic, cycles</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Permutations &amp; Combinations</b><p>Arrangements, selections, grouping, standard models</p></div></div></div></article><article class="test" data-k="test" id="d24">
+<header><label><input type="checkbox" data-key="v2-2026-12-24"><span class="dn">DAY 24</span></label>
+<h3>Thursday, 24 December 2026</h3><em>Part test</em></header>
+<p class="bud">360 min - 120 test + 90 analysis + 120 repair + 30 recall. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Timed part test</span><div><b>Part test 3 - inorganic + optics focus (3 x 40 min sections)</b><p>Test + 90 min analysis + remaining time on targeted repair. Classify every error as K (knowledge), S (setup), A (algebra), T (timing).</p></div></div></div></article><article class="ph2" data-k="ph2" id="d25">
+<header><label><input type="checkbox" data-key="v2-2026-12-25"><span class="dn">DAY 25</span></label>
+<h3>Friday, 25 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Hydrocarbons + Haloalkanes/Haloarenes</b><p>Reagent table approach. SN1/SN2, elimination, aromatic substitution</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Gravitation</b><p>Field, potential, g variation, satellites, escape speed, Kepler</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Probability</b><p>Conditional, Bayes, binomial distribution, mean/variance</p></div></div></div></article><article class="ph2" data-k="ph2" id="d26">
+<header><label><input type="checkbox" data-key="v2-2026-12-26"><span class="dn">DAY 26</span></label>
+<h3>Saturday, 26 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Alcohols/Phenols/Ethers + Aldehydes/Ketones/Acids</b><p>Named reactions as a reagent-to-product table. Distinguishing tests</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Magnetic Effects of Current</b><p>Biot-Savart results, force on charge/wire, solenoid, torque on loop</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Probability</b><p>Conditional, Bayes, binomial distribution, mean/variance</p></div></div></div></article><article class="mock" data-k="mock" id="d27">
+<header><label><input type="checkbox" data-key="v2-2026-12-27"><span class="dn">DAY 27</span></label>
+<h3>Sunday, 27 December 2026</h3><em>Mock 3</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 3 - JEE Main 2025 Session 1 - 22 Jan Shift 1</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph2" data-k="ph2" id="d28">
+<header><label><input type="checkbox" data-key="v2-2026-12-28"><span class="dn">DAY 28</span></label>
+<h3>Monday, 28 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Alcohols/Phenols/Ethers + Aldehydes/Ketones/Acids</b><p>Named reactions as a reagent-to-product table. Distinguishing tests</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Magnetic Effects of Current</b><p>Biot-Savart results, force on charge/wire, solenoid, torque on loop</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Straight Lines + Circles</b><p>Slope forms, distance, angle bisector; circle equation, tangent, chord. Skip conics</p></div></div></div></article><article class="ph2" data-k="ph2" id="d29">
+<header><label><input type="checkbox" data-key="v2-2026-12-29"><span class="dn">DAY 29</span></label>
+<h3>Tuesday, 29 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Amines + Biomolecules</b><p>Basicity order, diazonium, carbohydrates, proteins, nucleic acids, vitamins</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Alternating Current (+ minimal EMI)</b><p>Rms/peak, reactance, impedance, LCR resonance, power factor, transformer</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Straight Lines + Circles</b><p>Slope forms, distance, angle bisector; circle equation, tangent, chord. Skip conics</p></div></div></div></article><article class="ph2" data-k="ph2" id="d30">
+<header><label><input type="checkbox" data-key="v2-2026-12-30"><span class="dn">DAY 30</span></label>
+<h3>Wednesday, 30 December 2026</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Amines + Biomolecules</b><p>Basicity order, diazonium, carbohydrates, proteins, nucleic acids, vitamins</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Alternating Current (+ minimal EMI)</b><p>Rms/peak, reactance, impedance, LCR resonance, power factor, transformer</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>Straight Lines + Circles</b><p>Slope forms, distance, angle bisector; circle equation, tangent, chord. Skip conics</p></div></div></div></article><article class="test" data-k="test" id="d31">
+<header><label><input type="checkbox" data-key="v2-2026-12-31"><span class="dn">DAY 31</span></label>
+<h3>Thursday, 31 December 2026</h3><em>Part test</em></header>
+<p class="bud">360 min - 120 test + 90 analysis + 120 repair + 30 recall. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Timed part test</span><div><b>Part test 4 - organic + electrodynamics focus (3 x 40 min sections)</b><p>Test + 90 min analysis + remaining time on targeted repair. Classify every error as K (knowledge), S (setup), A (algebra), T (timing).</p></div></div></div></article><article class="ph2" data-k="ph2" id="d32">
+<header><label><input type="checkbox" data-key="v2-2027-01-01"><span class="dn">DAY 32</span></label>
+<h3>Friday, 01 January 2027</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Chemical Kinetics</b><p>Order, rate law, zero/first order, half-life, Arrhenius</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>EM Waves</b><p>Spectrum order, properties, displacement current, energy density</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="mock" data-k="mock" id="d33">
+<header><label><input type="checkbox" data-key="v2-2027-01-02"><span class="dn">DAY 33</span></label>
+<h3>Saturday, 02 January 2027</h3><em>Mock 4</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 4 - JEE Main 2025 Session 1 - 24 Jan Shift 2</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph2" data-k="ph2" id="d34">
+<header><label><input type="checkbox" data-key="v2-2027-01-03"><span class="dn">DAY 34</span></label>
+<h3>Sunday, 03 January 2027</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Thermodynamics &amp; Thermochemistry</b><p>Small formula set, very repetitive patterns. Enthalpy, Hess law, entropy, Gibbs</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Simple Harmonic Motion</b><p>Spring and pendulum standard results, energy, phase. Also repairs your AC phase intuition</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="test" data-k="test" id="d35">
+<header><label><input type="checkbox" data-key="v2-2027-01-04"><span class="dn">DAY 35</span></label>
+<h3>Monday, 04 January 2027</h3><em>Part test</em></header>
+<p class="bud">360 min - 120 test + 90 analysis + 120 repair + 30 recall. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Timed part test</span><div><b>Part test 5 - full locked syllabus (3 x 60 min sections)</b><p>Test + 90 min analysis + remaining time on targeted repair. Classify every error as K (knowledge), S (setup), A (algebra), T (timing).</p></div></div></div></article><article class="ph2" data-k="ph2" id="d36">
+<header><label><input type="checkbox" data-key="v2-2027-01-05"><span class="dn">DAY 36</span></label>
+<h3>Tuesday, 05 January 2027</h3><em>Build</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>Solutions</b><p>Concentration, Raoult, colligative properties, van&#x27;t Hoff factor</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>Simple Harmonic Motion</b><p>Spring and pendulum standard results, energy, phase. Also repairs your AC phase intuition</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="mock" data-k="mock" id="d37">
+<header><label><input type="checkbox" data-key="v2-2027-01-06"><span class="dn">DAY 37</span></label>
+<h3>Wednesday, 06 January 2027</h3><em>Mock 5</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 5 - JEE Main 2025 Session 2 - 2 Apr Shift 1</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph3" data-k="ph3" id="d38">
+<header><label><input type="checkbox" data-key="v2-2027-01-07"><span class="dn">DAY 38</span></label>
+<h3>Thursday, 07 January 2027</h3><em>Mock + repair</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="mock" data-k="mock" id="d39">
+<header><label><input type="checkbox" data-key="v2-2027-01-08"><span class="dn">DAY 39</span></label>
+<h3>Friday, 08 January 2027</h3><em>Mock 6</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 6 - JEE Main 2025 Session 2 - 4 Apr Shift 2</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph3" data-k="ph3" id="d40">
+<header><label><input type="checkbox" data-key="v2-2027-01-09"><span class="dn">DAY 40</span></label>
+<h3>Saturday, 09 January 2027</h3><em>Mock + repair</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="mock" data-k="mock" id="d41">
+<header><label><input type="checkbox" data-key="v2-2027-01-10"><span class="dn">DAY 41</span></label>
+<h3>Sunday, 10 January 2027</h3><em>Mock 7</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 7 - JEE Main 2026 Session 1 - paper A</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph3" data-k="ph3" id="d42">
+<header><label><input type="checkbox" data-key="v2-2027-01-11"><span class="dn">DAY 42</span></label>
+<h3>Monday, 11 January 2027</h3><em>Mock + repair</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="mock" data-k="mock" id="d43">
+<header><label><input type="checkbox" data-key="v2-2027-01-12"><span class="dn">DAY 43</span></label>
+<h3>Tuesday, 12 January 2027</h3><em>Mock 8</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 8 - JEE Main 2026 Session 1 - paper B</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph3" data-k="ph3" id="d44">
+<header><label><input type="checkbox" data-key="v2-2027-01-13"><span class="dn">DAY 44</span></label>
+<h3>Wednesday, 13 January 2027</h3><em>Mock + repair</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="mock" data-k="mock" id="d45">
+<header><label><input type="checkbox" data-key="v2-2027-01-14"><span class="dn">DAY 45</span></label>
+<h3>Thursday, 14 January 2027</h3><em>Mock 9</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 9 - JEE Main 2026 Session 2 - 2 Apr Shift 1</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph3" data-k="ph3" id="d46">
+<header><label><input type="checkbox" data-key="v2-2027-01-15"><span class="dn">DAY 46</span></label>
+<h3>Friday, 15 January 2027</h3><em>Mock + repair</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="mock" data-k="mock" id="d47">
+<header><label><input type="checkbox" data-key="v2-2027-01-16"><span class="dn">DAY 47</span></label>
+<h3>Saturday, 16 January 2027</h3><em>Mock 10</em></header>
+<p class="bud">360 min - 180 paper + 90 analysis + 90 repair. This replaces the normal subject split.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Full mock</span><div><b>Mock 10 - JEE Main 2026 Session 2 - 4 Apr Shift 1</b><p>180 min paper at your real shift time + 90 min analysis + 90 min repair of the top 3 gaps. Score it with the final answer key. Record: net score, independent correct, lucky guesses, skipped-but-solvable.</p></div></div></div></article><article class="ph3" data-k="ph3" id="d48">
+<header><label><input type="checkbox" data-key="v2-2027-01-17"><span class="dn">DAY 48</span></label>
+<h3>Sunday, 17 January 2027</h3><em>Mock + repair</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="ph3" data-k="ph3" id="d49">
+<header><label><input type="checkbox" data-key="v2-2027-01-18"><span class="dn">DAY 49</span></label>
+<h3>Monday, 18 January 2027</h3><em>Mock + repair</em></header>
+<p class="bud">390 min - Chemistry 140 / Physics 120 / Maths 100 / recall 30</p>
+<div class="blks"><div class='blk'><span class='lbl'>Chemistry</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Physics</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div><div class='blk'><span class='lbl'>Maths</span><div><b>REVISIT / PYQs</b><p>Timed 2022-2026 PYQs on the weakest logged chapter. Reattempt errors from a blank page.</p></div></div></div></article><article class="ph4" data-k="ph4" id="d50">
+<header><label><input type="checkbox" data-key="v2-2027-01-19"><span class="dn">DAY 50</span></label>
+<h3>Tuesday, 19 January 2027</h3><em>Taper</em></header>
+<p class="bud">150 min - light recall only. 50 min per subject. No new content.</p>
+<div class="blks"><div class='blk'><span class='lbl'>Taper</span><div><b>Formula notebook + error log + 5 familiar questions per subject</b><p>Admit card, centre route, ID, reporting time. Sleep 8 hours. No new chapter, no mock.</p></div></div></div></article>
+
+<h2>After 28 January &mdash; protecting the outcome</h2>
+<p class="sm">With one score, the counselling side is where you buy back safety. None of this competes with your study time &mdash; it is all form-filling after the exam.</p>
+<table><thead><tr><th>When</th><th>Do this</th><th>Why it matters</th></tr></thead><tbody>
+<tr><td class="nw">Late Jan &ndash; Feb 2027</td><td><b>Register for CUET UG 2027</b> at <code>cuet.nta.nic.in</code>. Registration is expected to open around January&ndash;February 2027, with the exam in May&ndash;June. Pick Physics, Chemistry, Maths and the General Test.</td><td class="sm">UPTAC accepts CUET UG for B.Tech in its special rounds, and the same score opens 250+ central, state and private universities. Roughly Rs 900 for OBC-NCL. This is the single best hedge available to a one-attempt candidate.</td></tr>
+<tr><td class="nw">February 2027</td><td><b>JEE Main Session 1 result.</b> Download the scorecard and save the PDF in three places.</td><td class="sm">This is now your entire JEE record. Losing access to it during counselling season is a genuine and common disaster.</td></tr>
+<tr><td class="nw">After 1 April 2027</td><td><b>Get the certificates issued:</b> OBC-NCL from a UP government authority, UP domicile, income certificate. Use the UP e-District portal.</td><td class="sm">UPTAC has required freshly issued certificates dated after 1 April of the admission year. Starting this in June is how people lose seats they had earned.</td></tr>
+<tr><td class="nw">May &ndash; June 2027</td><td><b>UPTAC registration</b> at <code>uptac.samarth.edu.in</code>. Fee around Rs 1,000; seat acceptance around Rs 20,000 for OBC.</td><td class="sm">Registration typically opens late May. Missing the window ends your admission year regardless of your rank.</td></tr>
+<tr><td class="nw">June &ndash; Sept 2027</td><td><b>Fill a long choice list</b> and stay through all rounds: 4 main + internal sliding + 2 special rounds.</td><td class="sm">Cut-offs loosen a lot in later rounds &mdash; IET Lucknow CSE for OBC moved from ~38,500 in Round 1 to ~56,000 later in 2025. Candidates who fill only dream choices in Round 1 routinely end up with nothing.</td></tr>
+<tr><td class="nw">Special rounds</td><td><b>Know the fallback ladder:</b> UPTAC special rounds take JEE Main first, then CUET UG, then plain Class 12 marks for leftover seats.</td><td class="sm">That last tier is precisely why your 66.8% still has value. Even a weak January does not leave you with zero routes into an AKTU college.</td></tr>
+</tbody></table>
+
+<div class="callout">
+<h4>Two low-cost backups worth 30 minutes each</h4>
+<p><b>VITEEE and SRMJEEE</b> have no Class 12 percentage bar, cost roughly Rs 1,200&ndash;1,400, and run their exams in April. If a private college is acceptable to you as a floor, these are cheap insurance. <b>BITSAT is not an option</b> &mdash; it requires 75% in Class 12 with at least 60% in each of PCM.</p>
+<p>Do not let any of this leak into December or early January. Write the dates in a notebook, close the tab, and go back to the plan.</p>
+</div>
+
+<h2>Paperwork you must not forget</h2>
+<ul>
+<li><b>Confirm Session 1 registration now</b> at <code>jeemain.nta.nic.in</code> &mdash; look for a fee receipt or confirmation page. Since January is your only planned attempt, this one check is the difference between a plan and no exam at all.</li>
+<li><b>City intimation slip</b> 30 Dec 2026. <b>Admit card</b> 13 Jan 2027. Move your mock timings to match the slot the moment you know it.</li>
+<li><b>OBC-NCL certificate from a UP government authority</b> and a <b>UP domicile certificate</b>. UPTAC 2026 required these to be freshly issued after 1 April of the admission year &mdash; so get them issued after 1 April 2027 via the UP e-District portal. Starting this in June is the classic way people lose a seat.</li>
+<li><b>Class 10 and 12 marksheets</b> with no pending compartment in the PCM subjects used for eligibility.</li>
+<li><b>UPTAC registration</b> opens roughly May&ndash;June 2027 at <code>uptac.samarth.edu.in</code>. Registration fee ~Rs 1,000; seat acceptance ~Rs 20,000 for OBC.</li>
+<li><b>Fill a long choice list.</b> UPTAC runs 4 main rounds + internal sliding + 2 special rounds, and closing ranks loosen substantially in later rounds &mdash; IET Lucknow CSE OBC moved from ~38,500 in Round 1 to ~56,000 later in 2025. Never fill only your dream choices.</li>
+</ul>
+
+<h2>Six habits that decide this more than the plan does</h2>
+<ul>
+<li><b>Never let a watched solution count as a solve.</b> The original planner says this and it is the most important line on it. Close the solution, blank page, redo.</li>
+<li><b>One notebook, two sections:</b> formulas/NCERT facts, and the error log tagged K/S/A/T. Reattempt logged errors at day 1, 3 and 7. This notebook is the only thing you revise on 19 January.</li>
+<li><b>Chemistry means NCERT, literally.</b> For p-block, s-block, d/f-block, coordination and biomolecules, the exam is quoting NCERT lines at you. Read the actual book, not just a lecture.</li>
+<li><b>Organic is a table, not a theory.</b> Build one A3 sheet: reagent &rarr; substrate &rarr; product. Revise it in 10 minutes a day. That beats re-watching lectures every time.</li>
+<li><b>Sleep 7&ndash;8 hours.</b> A 6.5-hour study day on 5 hours of sleep converts worse than a 5-hour day on 8. Every single time.</li>
+<li><b>Measure attempts, not hours.</b> At the end of each day log three numbers: fresh independent attempts, independent correct, assisted. If independent correct is not climbing week over week, the problem is method, not effort.</li>
+</ul>
+
+<p class="sm" style="margin-top:36px;border-top:1px solid var(--line);padding-top:14px">Exam dates per NTA's public notice of 24 October 2026. Chapter frequencies are estimates from 2024&ndash;2026 shift analyses; NTA does not publish weightage. UPTAC closing ranks are from 2025 counselling and shift every year. Nothing here promises a percentile, a rank or a seat.</p>
+
+</div>
+<script>
+const boxes=[...document.querySelectorAll('input[type=checkbox]')];
+boxes.forEach(b=>{
+  b.checked = localStorage.getItem(b.dataset.key)==='1';
+  b.addEventListener('change',()=>{localStorage.setItem(b.dataset.key,b.checked?'1':'0');prog();});
+});
+function prog(){
+  const n=boxes.filter(b=>b.checked).length;
+  document.getElementById('prog').textContent=n+' / '+boxes.length+' days done';
+}
+prog();
+const arts=[...document.querySelectorAll('article')];
+document.querySelectorAll('nav button[data-f]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('nav button[data-f]').forEach(x=>x.classList.remove('on'));
+    btn.classList.add('on');
+    const f=btn.dataset.f;
+    arts.forEach(a=>{
+      const done=a.querySelector('input').checked;
+      let show = f==='all' || (f==='todo'&&!done) || (f!=='todo'&&a.dataset.k===f);
+      a.style.display = show?'':'none';
+    });
+  });
+});
+document.getElementById('jump').addEventListener('click',()=>{
+  const t=new Date().toISOString().slice(0,10);
+  const el=[...document.querySelectorAll('input[type=checkbox]')].find(b=>b.dataset.key==='v2-'+t);
+  if(el){el.closest('article').scrollIntoView({behavior:'smooth',block:'center'});}
+  else{alert('Today is outside the 1 Dec 2026 - 19 Jan 2027 window.');}
+});
+</script></body></html>
