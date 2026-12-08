@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.vercel/
+custom-questions.json
+user-bookmarks.json

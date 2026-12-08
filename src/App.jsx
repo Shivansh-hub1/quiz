@@ -4,13 +4,127 @@ import {
   BarChart2, Play, ChevronRight, Pause, RotateCcw, Award, 
   Target, Zap, ExternalLink, Search, ShieldAlert, ArrowRight,
   Layers, Check, RefreshCw, Plus, Trash2, Edit3, FileText, User,
-  HelpCircle, X, Sliders, ChevronLeft
+  HelpCircle, X, Sliders, ChevronLeft, Bookmark, Flame, Database
 } from 'lucide-react';
+
+const ATTEMPTS_KEY = 'ff_jee_attempts_v1';
+const ERROR_TAGS = [
+  { code: 'K', label: 'Knowledge', activeCls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
+  { code: 'S', label: 'Silly', activeCls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
+  { code: 'A', label: 'Approach', activeCls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+  { code: 'T', label: 'Time Trap', activeCls: 'bg-purple-500/20 text-purple-300 border-purple-500/40' }
+];
+
+// Handles both bank arrays ([{ badge, text }]) and Admin objects ({ A, B, C, D }).
+const normalizeOptions = (options) => {
+  if (Array.isArray(options)) {
+    return options
+      .map((opt, idx) =>
+        typeof opt === 'string'
+          ? [String.fromCharCode(65 + idx), opt]
+          : [opt?.badge || String.fromCharCode(65 + idx), opt?.text ?? '']
+      )
+      .filter(([, text]) => text !== '');
+  }
+  if (options && typeof options === 'object') {
+    return Object.entries(options).map(([k, v]) => [k, typeof v === 'object' ? (v?.text ?? '') : String(v ?? '')]);
+  }
+  return [];
+};
+
+const readLocalAttempts = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ATTEMPTS_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveLocalAttempt = (attempt) => {
+  try {
+    const existing = readLocalAttempts().filter(a => a.id !== attempt.id);
+    localStorage.setItem(ATTEMPTS_KEY, JSON.stringify([attempt, ...existing].slice(0, 50)));
+  } catch {}
+};
+
+const mergeAnalyticsData = (serverData) => {
+  const serverIds = new Set(serverData.attempt_ids || (serverData.recent_attempts || []).map(a => a.id));
+  const missingLocal = readLocalAttempts().filter(a => !serverIds.has(a.id));
+  if (missingLocal.length === 0) return serverData;
+
+  const extraQ = missingLocal.reduce((s, a) => s + (a.total_questions || 0), 0);
+  const extraCorrect = missingLocal.reduce((s, a) => s + (a.correct_count || 0), 0);
+  const prevQ = serverData.stats.total_questions_attempted || 0;
+  const prevCorrect = Math.round(((serverData.stats.avg_accuracy_percent || 0) / 100) * prevQ);
+  const totalQ = prevQ + extraQ;
+  const weakCounts = { ...(serverData.stats.weak_chapters || {}) };
+  missingLocal.forEach(a => (a.weak_chapters || []).forEach(ch => { weakCounts[ch] = (weakCounts[ch] || 0) + 1; }));
+
+  const combinedRecent = [...missingLocal, ...(serverData.recent_attempts || [])]
+    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .slice(0, 10);
+
+  return {
+    ...serverData,
+    stats: {
+      ...serverData.stats,
+      total_tests_taken: (serverData.stats.total_tests_taken || 0) + missingLocal.length,
+      total_questions_attempted: totalQ,
+      avg_accuracy_percent: totalQ > 0 ? Math.round(((prevCorrect + extraCorrect) / totalQ) * 100) : 0,
+      weak_chapters: weakCounts
+    },
+    recent_attempts: combinedRecent
+  };
+};
+
+const mergeProgressData = (serverData) => {
+  const serverIds = new Set(serverData.attempt_ids || []);
+  const missingLocal = readLocalAttempts().filter(a => !serverIds.has(a.id));
+  if (missingLocal.length === 0) return serverData;
+
+  const extraMap = {};
+  missingLocal.forEach(att => {
+    (att.details || []).forEach(d => {
+      if (d.status !== 'correct' && d.status !== 'wrong') return;
+      const ch = d.plan_chapter || d.chapter;
+      if (!extraMap[ch]) extraMap[ch] = { attempted: 0, correct: 0 };
+      extraMap[ch].attempted += 1;
+      if (d.status === 'correct') extraMap[ch].correct += 1;
+    });
+  });
+
+  const matrix = serverData.matrix.map(row => {
+    const ex = extraMap[row.plan_name];
+    if (!ex) return row;
+    const attempted = row.attempted + ex.attempted;
+    const correct = row.correct + ex.correct;
+    const accuracy = attempted > 0 ? Math.round((correct / attempted) * 100) : 0;
+    const status = attempted >= 10 && accuracy >= 75 ? 'Mastered' : attempted > 0 ? 'Practicing' : 'Pending';
+    return { ...row, attempted, correct, accuracy, status };
+  });
+
+  const mastered = matrix.filter(c => c.status === 'Mastered').length;
+  const practicing = matrix.filter(c => c.status === 'Practicing').length;
+  return {
+    ...serverData,
+    mastered_count: mastered,
+    practicing_count: practicing,
+    pending_count: matrix.length - (mastered + practicing),
+    progress_percentage: matrix.length ? Math.round(((mastered + practicing * 0.5) / matrix.length) * 100) : 0,
+    matrix
+  };
+};
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('daily');
   const [chapters, setChapters] = useState([]);
   const [selectedDay, setSelectedDay] = useState(5);
+  const [dailySubject, setDailySubject] = useState('All');
+  const [dailyP1Only, setDailyP1Only] = useState(false);
+  const [customSubjects, setCustomSubjects] = useState(['Chemistry', 'Physics', 'Maths']);
+  const [customCount, setCustomCount] = useState(20);
+  const [customP1Only, setCustomP1Only] = useState(false);
   const [selectedWeek, setSelectedWeek] = useState(1);
   const [chapterSubjectFilter, setChapterSubjectFilter] = useState('All');
   const [chapterSearch, setChapterSearch] = useState('');
@@ -23,15 +137,22 @@ export default function App() {
   const [questionStatus, setQuestionStatus] = useState({}); // not_visited | not_answered | answered | review | ans_review
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(0);
   const [timeSpentSeconds, setTimeSpentSeconds] = useState(0);
+  const [questionTimes, setQuestionTimes] = useState({});
+  const [isPaused, setIsPaused] = useState(false);
   const [activeSubjectTab, setActiveSubjectTab] = useState('Chemistry');
   const [showQuestionPaper, setShowQuestionPaper] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
 
-  // Results & Analytics state
+  // Results, Bookmarks & Analytics state
   const [quizResult, setQuizResult] = useState(null);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [reviewFilter, setReviewFilter] = useState('all');
   const [loading, setLoading] = useState(false);
+  const [bookmarkMap, setBookmarkMap] = useState({});
+  const [vaultData, setVaultData] = useState(null);
+  const [vaultMode, setVaultMode] = useState('all');
+  const [vaultTagFilter, setVaultTagFilter] = useState('All');
+  const [expandedVaultIds, setExpandedVaultIds] = useState({});
 
   // Progress Tracker state
   const [progressData, setProgressData] = useState(null);
@@ -43,6 +164,7 @@ export default function App() {
   const [adminQuestions, setAdminQuestions] = useState([]);
   const [adminSearch, setAdminSearch] = useState('');
   const [adminSubjFilter, setAdminSubjFilter] = useState('All');
+  const [adminChapFilter, setAdminChapFilter] = useState('All');
   const [adminPage, setAdminPage] = useState(1);
   const [adminTotalPages, setAdminTotalPages] = useState(1);
   const [showQuestionModal, setShowQuestionModal] = useState(false);
@@ -64,20 +186,22 @@ export default function App() {
     fetchChapters();
     fetchAnalytics();
     fetchProgress();
+    fetchBookmarks();
   }, []);
 
   useEffect(() => {
     if (activeTab === 'progress') fetchProgress();
     if (activeTab === 'analytics') fetchAnalytics();
+    if (activeTab === 'mistakes') fetchBookmarks();
     if (activeTab === 'admin') {
       fetchAdminStats();
-      fetchAdminQuestions(1, adminSearch, adminSubjFilter);
+      fetchAdminQuestions(1, adminSearch, adminSubjFilter, adminChapFilter);
     }
   }, [activeTab]);
 
   useEffect(() => {
     let timer = null;
-    if (quizState === 'running' && timeLeftSeconds > 0) {
+    if (quizState === 'running' && !isPaused && timeLeftSeconds > 0) {
       timer = setInterval(() => {
         setTimeLeftSeconds(prev => {
           if (prev <= 1) {
@@ -88,10 +212,42 @@ export default function App() {
           return prev - 1;
         });
         setTimeSpentSeconds(prev => prev + 1);
+        const activeQId = currentQuiz?.questions?.[currentQIndex]?.id;
+        if (activeQId) {
+          setQuestionTimes(prev => ({ ...prev, [activeQId]: (prev[activeQId] || 0) + 1 }));
+        }
       }, 1000);
     }
     return () => clearInterval(timer);
-  }, [quizState, timeLeftSeconds]);
+  }, [quizState, isPaused, timeLeftSeconds, currentQIndex, currentQuiz]);
+
+  useEffect(() => {
+    if (quizState !== 'running' || isPaused || showQuestionPaper || showSubmitModal || !currentQuiz) return;
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const q = currentQuiz.questions?.[currentQIndex];
+      if (!q) return;
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        navigateNext();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        navigatePrev();
+      } else {
+        const keyMap = { '1': 'A', '2': 'B', '3': 'C', '4': 'D', a: 'A', b: 'B', c: 'C', d: 'D' };
+        const letter = keyMap[e.key.toLowerCase()];
+        if (!letter) return;
+        const opts = normalizeOptions(q.options);
+        if (opts.some(([k]) => k === letter) || (opts.length === 0 && ['A', 'B', 'C', 'D'].includes((q.correct_ans || '').toUpperCase()))) {
+          selectOption(q.id, letter);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quizState, isPaused, showQuestionPaper, showSubmitModal, currentQuiz, currentQIndex]);
 
   const fetchChapters = async () => {
     try {
@@ -110,7 +266,7 @@ export default function App() {
       const res = await fetch('/api/analytics');
       const data = await res.json();
       if (data.success) {
-        setAnalyticsData(data);
+        setAnalyticsData(mergeAnalyticsData(data));
       }
     } catch (e) {
       console.error('Failed to fetch analytics:', e);
@@ -122,10 +278,43 @@ export default function App() {
       const res = await fetch('/api/progress');
       const data = await res.json();
       if (data.success) {
-        setProgressData(data);
+        setProgressData(mergeProgressData(data));
       }
     } catch (e) {
       console.error('Failed to fetch progress:', e);
+    }
+  };
+
+  const fetchBookmarks = async () => {
+    try {
+      const res = await fetch('/api/bookmarks');
+      const data = await res.json();
+      if (data.success) {
+        setVaultData(data);
+        setBookmarkMap(data.tags || {});
+      }
+    } catch (e) {
+      console.error('Failed to fetch bookmarks:', e);
+    }
+  };
+
+  const saveQuestionMeta = async (qId, patch) => {
+    const prev = bookmarkMap[qId] || { q_id: qId, bookmarked: false, tag: '', note: '' };
+    const optimistic = { ...prev, ...patch, q_id: qId };
+    setBookmarkMap(curr => ({ ...curr, [qId]: optimistic }));
+    try {
+      const res = await fetch('/api/bookmarks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question_id: qId, ...patch })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        fetchBookmarks();
+        fetchAnalytics();
+      }
+    } catch (e) {
+      console.error('Failed to save bookmark/tag:', e);
     }
   };
 
@@ -141,11 +330,12 @@ export default function App() {
     }
   };
 
-  const fetchAdminQuestions = async (page = 1, search = '', subject = 'All') => {
+  const fetchAdminQuestions = async (page = 1, search = '', subject = 'All', chapter = 'All') => {
     try {
       let url = `/api/admin/questions?page=${page}&limit=15`;
       if (search) url += `&search=${encodeURIComponent(search)}`;
       if (subject && subject !== 'All') url += `&subject=${encodeURIComponent(subject)}`;
+      if (chapter && chapter !== 'All') url += `&chapter=${encodeURIComponent(chapter)}`;
       
       const res = await fetch(url);
       const data = await res.json();
@@ -162,13 +352,56 @@ export default function App() {
   const startDailyQuiz = async (day) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/quiz/daily?day=${day}`);
+      const url = `/api/quiz/daily?day=${day}&subject=${encodeURIComponent(dailySubject)}&priority=${dailyP1Only ? '1' : 'all'}`;
+      const res = await fetch(url);
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         initQuiz(data);
+      } else {
+        alert(data.error || 'Failed to load daily quiz');
       }
     } catch (e) {
       alert('Failed to load daily quiz');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startCustomQuiz = async () => {
+    if (customSubjects.length === 0) {
+      alert('Select at least one subject.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const url = `/api/quiz/custom?subjects=${encodeURIComponent(customSubjects.join(','))}&count=${customCount}&priority=${customP1Only ? '1' : 'all'}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (res.ok && data.success) {
+        initQuiz(data);
+      } else {
+        alert(data.error || 'Failed to load custom drill');
+      }
+    } catch (e) {
+      alert('Failed to load custom drill');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startMistakeQuiz = async () => {
+    setLoading(true);
+    try {
+      const url = `/api/quiz/mistakes?mode=${encodeURIComponent(vaultMode)}&tag=${encodeURIComponent(vaultTagFilter)}&limit=30`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (res.ok && data.success) {
+        initQuiz(data);
+      } else {
+        alert(data.error || 'Failed to load mistake quiz');
+      }
+    } catch (e) {
+      alert('Failed to load mistake quiz');
     } finally {
       setLoading(false);
     }
@@ -179,8 +412,10 @@ export default function App() {
     try {
       const res = await fetch(`/api/quiz/chapter?chapter_id=${chapterId}&test_num=${testNum}`);
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         initQuiz(data);
+      } else {
+        alert(data.error || 'Failed to load chapter test');
       }
     } catch (e) {
       alert('Failed to load chapter test');
@@ -194,8 +429,10 @@ export default function App() {
     try {
       const res = await fetch(`/api/quiz/weekly?week=${week}`);
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         initQuiz(data);
+      } else {
+        alert(data.error || 'Failed to load weekly test');
       }
     } catch (e) {
       alert('Failed to load weekly test');
@@ -209,8 +446,10 @@ export default function App() {
     try {
       const res = await fetch('/api/quiz/full-mock');
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         initQuiz(data);
+      } else {
+        alert(data.error || 'Failed to load full mock test');
       }
     } catch (e) {
       alert('Failed to load full mock test');
@@ -220,6 +459,11 @@ export default function App() {
   };
 
   const initQuiz = (quizData) => {
+    if (!quizData?.questions?.length) {
+      alert('No questions are currently available for this test.');
+      return;
+    }
+
     setCurrentQuiz(quizData);
     setCurrentQIndex(0);
     setUserAnswers({});
@@ -235,6 +479,8 @@ export default function App() {
 
     setTimeLeftSeconds(quizData.duration_minutes * 60);
     setTimeSpentSeconds(0);
+    setQuestionTimes({});
+    setIsPaused(false);
     setQuizState('running');
     setQuizResult(null);
   };
@@ -311,12 +557,19 @@ export default function App() {
     }
   };
 
+  const navigatePrev = () => {
+    if (currentQIndex > 0) {
+      navigateToQ(currentQIndex - 1);
+    }
+  };
+
   const handleAutoSubmit = () => {
     submitQuiz();
   };
 
   const submitQuiz = async () => {
     setShowSubmitModal(false);
+    setIsPaused(false);
     setLoading(true);
     try {
       const res = await fetch('/api/submit-test', {
@@ -326,15 +579,20 @@ export default function App() {
           quiz_title: currentQuiz.quiz_title,
           user_answers: userAnswers,
           questions: currentQuiz.questions,
-          time_spent_seconds: timeSpentSeconds
+          time_spent_seconds: timeSpentSeconds,
+          question_times: questionTimes
         })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        saveLocalAttempt(data.result);
         setQuizResult(data.result);
         setQuizState('reviewing');
         fetchAnalytics();
         fetchProgress();
+        fetchBookmarks();
+      } else {
+        alert(data.error || 'Error submitting test');
       }
     } catch (e) {
       alert('Error submitting test');
@@ -379,14 +637,15 @@ export default function App() {
   };
 
   const openEditQuestionModal = (q) => {
+    const optMap = Object.fromEntries(normalizeOptions(q.options));
     setEditingQuestion(q);
     setQFormData({
       id: q.id,
       q_text: q.q_text || '',
-      optionA: q.options?.A || '',
-      optionB: q.options?.B || '',
-      optionC: q.options?.C || '',
-      optionD: q.options?.D || '',
+      optionA: optMap.A || '',
+      optionB: optMap.B || '',
+      optionC: optMap.C || '',
+      optionD: optMap.D || '',
       correct_ans: q.correct_ans || 'A',
       subject: q.subject || 'Chemistry',
       chapter: q.chapter || 'Mole Concept & Stoichiometry',
@@ -424,8 +683,9 @@ export default function App() {
       const data = await res.json();
       if (data.success) {
         setShowQuestionModal(false);
-        fetchAdminQuestions(adminPage, adminSearch, adminSubjFilter);
+        fetchAdminQuestions(adminPage, adminSearch, adminSubjFilter, adminChapFilter);
         fetchAdminStats();
+        fetchChapters();
       } else {
         alert(data.error || 'Failed to save question');
       }
@@ -440,8 +700,9 @@ export default function App() {
       const res = await fetch(`/api/admin/question/${qId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
-        fetchAdminQuestions(adminPage, adminSearch, adminSubjFilter);
+        fetchAdminQuestions(adminPage, adminSearch, adminSubjFilter, adminChapFilter);
         fetchAdminStats();
+        fetchChapters();
       }
     } catch (e) {
       alert('Error deleting question');
@@ -451,13 +712,15 @@ export default function App() {
   const handleResetAttempts = async () => {
     if (!confirm('WARNING: This will permanently delete all saved test attempts! Proceed?')) return;
     try {
+      localStorage.removeItem(ATTEMPTS_KEY);
       const res = await fetch('/api/admin/reset-attempts', { method: 'POST' });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         alert('All attempt history has been reset.');
         fetchAnalytics();
         fetchProgress();
         fetchAdminStats();
+        fetchBookmarks();
       }
     } catch (e) {
       alert('Error resetting attempts');
@@ -524,6 +787,20 @@ export default function App() {
                 75-Q Mock
               </button>
               <button
+                onClick={() => setActiveTab('mistakes')}
+                className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
+                  activeTab === 'mistakes' ? 'bg-zinc-800 text-emerald-400 border border-zinc-700/60 font-semibold' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+                Mistake Vault
+                {vaultData && (vaultData.mistakes.length + vaultData.bookmarks.length > 0) && (
+                  <span className="bg-amber-500/20 text-amber-300 text-[10px] font-mono px-1.5 rounded">
+                    {new Set([...vaultData.mistakes.map(m => m.question.id), ...vaultData.bookmarks.map(b => b.q_id)]).size}
+                  </span>
+                )}
+              </button>
+              <button
                 onClick={() => setActiveTab('progress')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
                   activeTab === 'progress' ? 'bg-zinc-800 text-emerald-400 border border-zinc-700/60 font-semibold' : 'text-zinc-400 hover:text-zinc-200'
@@ -585,18 +862,20 @@ export default function App() {
                     <span className="text-[11px] font-mono font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded">
                       Target Daily Test
                     </span>
-                    <span className="text-xs text-zinc-400 font-mono">30 Questions • 10 Chem / 10 Phys / 10 Maths</span>
+                    <span className="text-xs text-zinc-400 font-mono">
+                      {dailySubject === 'All' ? '30 Questions • 10 Chem / 10 Phys / 10 Maths' : `15 Questions • ${dailySubject} Focus`}
+                    </span>
                   </div>
 
                   <h2 className="text-xl font-semibold text-zinc-100 mb-2">
                     Daily Practice Session (Day {selectedDay})
                   </h2>
-                  <p className="text-xs text-zinc-400 leading-relaxed mb-6 max-w-2xl">
-                    Generate a 30-question test based on topics completed up to Day {selectedDay} of your 50-day master schedule. High weightage Priority 1 PYQs (2025/2026) are prioritized.
+                  <p className="text-xs text-zinc-400 leading-relaxed mb-5 max-w-2xl">
+                    Generate a practice test from chapters covered up to Day {selectedDay} of your schedule. Priority 1 PYQs (2025/2026) are prioritized.
                   </p>
 
                   {/* Day Slider */}
-                  <div className="bg-[#121212] border border-zinc-800 rounded-lg p-4 mb-6">
+                  <div className="bg-[#121212] border border-zinc-800 rounded-lg p-4 mb-4">
                     <div className="flex items-center justify-between text-xs font-mono mb-2">
                       <span className="text-zinc-400">Selected Schedule Day</span>
                       <span className="text-emerald-400 font-bold">Day {selectedDay} / 50</span>
@@ -617,34 +896,111 @@ export default function App() {
                     </div>
                   </div>
 
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                    <div className="flex flex-wrap items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800 text-xs font-mono">
+                      {['All', 'Chemistry', 'Physics', 'Maths'].map(subj => (
+                        <button
+                          key={subj}
+                          onClick={() => setDailySubject(subj)}
+                          className={`px-2.5 py-1 rounded transition ${
+                            dailySubject === subj ? 'bg-zinc-800 text-emerald-400 border border-zinc-700/60 font-semibold' : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {subj === 'All' ? 'All (30 Qs)' : `${subj} (15)`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs font-mono text-zinc-300 cursor-pointer bg-[#121212] px-3 py-1.5 rounded-md border border-zinc-800">
+                      <input
+                        type="checkbox"
+                        checked={dailyP1Only}
+                        onChange={(e) => setDailyP1Only(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      <span>Priority 1 PYQs Only</span>
+                    </label>
+                  </div>
+
                   <button
                     onClick={() => startDailyQuiz(selectedDay)}
                     className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2.5 rounded-lg transition shadow-sm flex items-center gap-2"
                   >
                     <Play className="w-4 h-4 fill-current" />
-                    Start Day {selectedDay} Practice Test (30 Qs)
+                    Start Day {selectedDay} {dailySubject === 'All' ? 'Practice Test (30 Qs)' : `${dailySubject} Test (15 Qs)`}
                   </button>
                 </div>
 
-                {/* Subject Syllabus Summary Grid */}
+                {/* Dynamic Subject Syllabus Summary Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="bg-[#18181b] border border-zinc-800 rounded-xl p-4">
-                    <div className="text-xs font-mono text-emerald-400 font-semibold mb-1">Chemistry Topics</div>
-                    <p className="text-xs text-zinc-300 leading-snug">
-                      Mole Concept, Atomic Structure, Periodic Table, Chemical Bonding up to Day {selectedDay}.
-                    </p>
+                  {[
+                    { subj: 'Chemistry', cls: 'text-emerald-400' },
+                    { subj: 'Physics', cls: 'text-sky-400' },
+                    { subj: 'Maths', cls: 'text-indigo-400' }
+                  ].map(({ subj, cls }) => {
+                    const active = chapters.filter(c => c.subject === subj && c.day_start <= selectedDay);
+                    return (
+                      <div key={subj} className="bg-[#18181b] border border-zinc-800 rounded-xl p-4">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className={`text-xs font-mono font-semibold ${cls}`}>{subj} Topics (≤ Day {selectedDay})</span>
+                          <span className="text-[10px] font-mono text-zinc-500">{active.length} ch</span>
+                        </div>
+                        <p className="text-xs text-zinc-300 leading-relaxed">
+                          {active.length > 0 ? active.map(c => c.plan_name).join(', ') : 'Loading covered chapters...'}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Focus Drill Builder */}
+                <div className="bg-[#18181b] border border-zinc-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-mono text-sky-400 font-semibold mb-1">Custom Focus Drill</div>
+                    <p className="text-xs text-zinc-400">Build a quick mixed PYQ drill across selected subjects and question count.</p>
                   </div>
-                  <div className="bg-[#18181b] border border-zinc-800 rounded-xl p-4">
-                    <div className="text-xs font-mono text-sky-400 font-semibold mb-1">Physics Topics</div>
-                    <p className="text-xs text-zinc-300 leading-snug">
-                      Units & Errors, Modern Physics (Dual Nature, Atoms, Nuclei), Current Electricity up to Day {selectedDay}.
-                    </p>
-                  </div>
-                  <div className="bg-[#18181b] border border-zinc-800 rounded-xl p-4">
-                    <div className="text-xs font-mono text-indigo-400 font-semibold mb-1">Maths Topics</div>
-                    <p className="text-xs text-zinc-300 leading-snug">
-                      Basic Maths, Matrices, Determinants, Quadratic Equations, Sequences up to Day {selectedDay}.
-                    </p>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                    {['Chemistry', 'Physics', 'Maths'].map(subj => {
+                      const on = customSubjects.includes(subj);
+                      return (
+                        <button
+                          key={subj}
+                          onClick={() => setCustomSubjects(prev => on ? prev.filter(s => s !== subj) : [...prev, subj])}
+                          className={`px-2.5 py-1.5 rounded border transition ${
+                            on ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#121212] border-zinc-800 text-zinc-500'
+                          }`}
+                        >
+                          {subj}
+                        </button>
+                      );
+                    })}
+
+                    <select
+                      value={customCount}
+                      onChange={(e) => setCustomCount(parseInt(e.target.value))}
+                      className="bg-[#121212] border border-zinc-800 text-zinc-200 rounded px-2.5 py-1.5"
+                    >
+                      {[10, 20, 30, 45].map(n => <option key={n} value={n}>{n} Qs</option>)}
+                    </select>
+
+                    <label className="flex items-center gap-1.5 bg-[#121212] border border-zinc-800 px-2.5 py-1.5 rounded text-zinc-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={customP1Only}
+                        onChange={(e) => setCustomP1Only(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      <span>P1</span>
+                    </label>
+
+                    <button
+                      onClick={startCustomQuiz}
+                      className="bg-sky-600 hover:bg-sky-500 text-white font-sans font-medium px-4 py-1.5 rounded-lg transition flex items-center gap-1.5"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      Launch Drill
+                    </button>
                   </div>
                 </div>
               </div>
@@ -692,7 +1048,7 @@ export default function App() {
                     .filter(c => chapterSubjectFilter === 'All' || c.subject === chapterSubjectFilter)
                     .filter(c => c.plan_name.toLowerCase().includes(chapterSearch.toLowerCase()))
                     .map(ch => {
-                      const totalTests = ch.total_tests || Math.max(1, Math.ceil((ch.total_questions || 50) / 25));
+                      const totalTests = ch.total_tests ?? Math.ceil((ch.total_questions || 0) / 25);
 
                       return (
                         <div
@@ -723,23 +1079,32 @@ export default function App() {
 
                           {/* Multiple 25-Question Test Buttons */}
                           <div className="space-y-2 pt-2 border-t border-zinc-800/80">
-                            <div className="text-[10px] text-zinc-400 font-mono flex justify-between">
-                              <span>Available Test Sets:</span>
-                              <span className="text-emerald-400 font-bold">{totalTests} Tests (25 Qs each)</span>
-                            </div>
+                            {totalTests === 0 ? (
+                              <div className="text-[11px] text-zinc-500 font-mono py-2">No questions available in bank yet</div>
+                            ) : (
+                              <>
+                                <div className="text-[10px] text-zinc-400 font-mono flex justify-between">
+                                  <span>Available Test Sets:</span>
+                                  <span className="text-emerald-400 font-bold">{totalTests} Tests</span>
+                                </div>
 
-                            <div className="grid grid-cols-2 gap-2">
-                              {Array.from({ length: totalTests }, (_, i) => i + 1).map(testNum => (
-                                <button
-                                  key={testNum}
-                                  onClick={() => startChapterQuiz(ch.id, testNum)}
-                                  className="bg-zinc-800 hover:bg-emerald-600/20 hover:border-emerald-500/40 text-zinc-200 hover:text-emerald-300 text-xs font-medium py-2 rounded-lg transition border border-zinc-700/60 flex items-center justify-center gap-1 font-mono"
-                                >
-                                  <Play className="w-3 h-3 fill-current text-emerald-400" />
-                                  <span>Test {testNum} (25 Qs)</span>
-                                </button>
-                              ))}
-                            </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {Array.from({ length: totalTests }, (_, i) => i + 1).map(testNum => {
+                                    const qCount = Math.min(25, Math.max(0, ch.total_questions - (testNum - 1) * 25));
+                                    return (
+                                      <button
+                                        key={testNum}
+                                        onClick={() => startChapterQuiz(ch.id, testNum)}
+                                        className="bg-zinc-800 hover:bg-emerald-600/20 hover:border-emerald-500/40 text-zinc-200 hover:text-emerald-300 text-xs font-medium py-2 rounded-lg transition border border-zinc-700/60 flex items-center justify-center gap-1 font-mono"
+                                      >
+                                        <Play className="w-3 h-3 fill-current text-emerald-400" />
+                                        <span>Test {testNum} ({qCount} Qs)</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
                           </div>
                         </div>
                       );
@@ -831,6 +1196,185 @@ export default function App() {
               </div>
             )}
 
+            {/* VIEW 4B: MISTAKE & BOOKMARK VAULT */}
+            {activeTab === 'mistakes' && (
+              <div className="space-y-4">
+                <div className="bg-[#18181b] p-5 rounded-xl border border-zinc-800 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <h2 className="text-lg font-bold text-zinc-100">Mistake & Bookmark Vault</h2>
+                      {vaultData && (
+                        <span className={`text-[10px] font-mono px-2 py-0.5 rounded border flex items-center gap-1 ${
+                          vaultData.db_mode === 'supabase'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                            : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                        }`}>
+                          <Database className="w-3 h-3" />
+                          {vaultData.db_mode === 'supabase' ? 'Supabase DB' : 'Local'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-zinc-400">
+                      Wrong questions from tests appear automatically and clear once you answer them right. Tag errors (K/S/A/T) and reattempt anytime.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={startMistakeQuiz}
+                    className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium px-4 py-2.5 rounded-lg transition flex items-center gap-2"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    Reattempt Filtered (Up to 30 Qs)
+                  </button>
+                </div>
+
+                <div className="bg-[#18181b] p-4 rounded-xl border border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+                  <div className="flex flex-wrap items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800">
+                    {[
+                      ['all', 'All'],
+                      ['mistakes', `Mistakes (${vaultData?.mistakes?.length || 0})`],
+                      ['bookmarked', `Bookmarked (${vaultData?.bookmarks?.length || 0})`]
+                    ].map(([val, label]) => (
+                      <button
+                        key={val}
+                        onClick={() => setVaultMode(val)}
+                        className={`px-3 py-1 rounded transition ${
+                          vaultMode === val ? 'bg-zinc-800 text-emerald-400 font-semibold' : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800">
+                    <button
+                      onClick={() => setVaultTagFilter('All')}
+                      className={`px-2.5 py-1 rounded ${vaultTagFilter === 'All' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'}`}
+                    >
+                      All Tags
+                    </button>
+                    {ERROR_TAGS.map(t => (
+                      <button
+                        key={t.code}
+                        onClick={() => setVaultTagFilter(t.code)}
+                        className={`px-2.5 py-1 rounded border transition ${
+                          vaultTagFilter === t.code ? t.activeCls : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        {t.code} • {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {(() => {
+                  const itemsMap = new Map();
+                  if (vaultData && (vaultMode === 'all' || vaultMode === 'mistakes')) {
+                    vaultData.mistakes.forEach(m => {
+                      itemsMap.set(m.question.id, { q: m.question, isMistake: true, lastAns: m.last_user_ans, quizTitle: m.quiz_title });
+                    });
+                  }
+                  if (vaultData && (vaultMode === 'all' || vaultMode === 'bookmarked')) {
+                    vaultData.bookmarks.forEach(b => {
+                      const prev = itemsMap.get(b.q_id);
+                      itemsMap.set(b.q_id, { q: b.question, isMistake: prev?.isMistake || false, lastAns: prev?.lastAns, quizTitle: prev?.quizTitle });
+                    });
+                  }
+                  const list = Array.from(itemsMap.values()).filter(({ q }) => {
+                    if (vaultTagFilter === 'All') return true;
+                    return (bookmarkMap[q.id]?.tag || '') === vaultTagFilter;
+                  });
+
+                  if (list.length === 0) {
+                    return (
+                      <div className="bg-[#18181b] border border-zinc-800 rounded-xl p-8 text-center text-xs font-mono text-zinc-500">
+                        No matching mistakes or bookmarked questions yet. Take a quiz or bookmark tricky PYQs to populate your vault.
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-3">
+                      {list.map(({ q, isMistake, lastAns }) => {
+                        const meta = bookmarkMap[q.id] || { bookmarked: false, tag: '', note: '' };
+                        const expanded = !!expandedVaultIds[q.id];
+                        return (
+                          <div key={q.id} className="bg-[#18181b] border border-zinc-800 rounded-xl p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                                <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{q.subject}</span>
+                                <span className="text-zinc-400">{q.chapter}</span>
+                                {isMistake && (
+                                  <span className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[10px]">
+                                    Last wrong: {lastAns} (Ans: {q.correct_ans || '—'})
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {ERROR_TAGS.map(t => (
+                                  <button
+                                    key={t.code}
+                                    onClick={() => saveQuestionMeta(q.id, { tag: meta.tag === t.code ? '' : t.code })}
+                                    className={`text-[10px] font-mono px-2 py-1 rounded border transition ${
+                                      meta.tag === t.code ? t.activeCls : 'bg-[#121212] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                                    }`}
+                                    title={t.label}
+                                  >
+                                    {t.code}
+                                  </button>
+                                ))}
+                                <button
+                                  onClick={() => saveQuestionMeta(q.id, { bookmarked: !meta.bookmarked })}
+                                  className={`p-1.5 rounded border transition ${
+                                    meta.bookmarked ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-[#121212] border-zinc-800 text-zinc-400'
+                                  }`}
+                                  title="Toggle Bookmark"
+                                >
+                                  <Bookmark className={`w-3.5 h-3.5 ${meta.bookmarked ? 'fill-current' : ''}`} />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="text-xs sm:text-sm text-zinc-200 leading-relaxed whitespace-pre-line break-words">
+                              {q.q_text}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                defaultValue={meta.note || ''}
+                                placeholder="Add 1-line takeaway note (Enter to save)..."
+                                onBlur={(e) => {
+                                  if (e.target.value !== (meta.note || '')) saveQuestionMeta(q.id, { note: e.target.value });
+                                }}
+                                onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+                                className="flex-1 min-w-[220px] bg-[#121212] border border-zinc-800 rounded px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-emerald-500"
+                              />
+                              <button
+                                onClick={() => setExpandedVaultIds(prev => ({ ...prev, [q.id]: !expanded }))}
+                                className="text-xs font-mono bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1.5 rounded border border-zinc-700"
+                              >
+                                {expanded ? 'Hide Solution' : 'Show Answer & Solution'}
+                              </button>
+                            </div>
+
+                            {expanded && (
+                              <div className="bg-[#121212] border border-zinc-800 rounded-lg p-3 text-xs space-y-2">
+                                <div className="font-mono text-emerald-400">Correct Answer: {q.correct_ans || 'See Solution'}</div>
+                                {q.explanation && <div className="text-zinc-300 leading-relaxed break-words">{q.explanation}</div>}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
             {/* VIEW 5: PROGRESS TRACKER */}
             {activeTab === 'progress' && (
               <div className="space-y-4">
@@ -840,7 +1384,7 @@ export default function App() {
                       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                         <div>
                           <h2 className="text-lg font-bold text-zinc-100">50-Day Schedule Progress Matrix</h2>
-                          <p className="text-xs text-zinc-400 mt-0.5">Track chapter completion and practice mastery across all 41 chapters</p>
+                          <p className="text-xs text-zinc-400 mt-0.5">Track chapter completion and practice mastery across all {progressData.total_chapters} chapters</p>
                         </div>
 
                         <div className="flex items-center gap-3 font-mono text-xs">
@@ -974,6 +1518,26 @@ export default function App() {
               <div className="space-y-4">
                 {analyticsData ? (
                   <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[#18181b] px-4 py-3 rounded-xl border border-zinc-800 text-xs font-mono">
+                      <div className="flex items-center gap-4">
+                        <span className="flex items-center gap-1.5 text-amber-400 font-semibold">
+                          <Flame className="w-4 h-4" />
+                          Streak: {analyticsData.stats.streak_days || 0} day(s)
+                        </span>
+                        <span className="text-zinc-400">
+                          Solved Today: <strong className="text-zinc-100">{analyticsData.stats.questions_today || 0} Qs</strong>
+                        </span>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded border flex items-center gap-1.5 ${
+                        analyticsData.db_mode === 'supabase'
+                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                          : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                      }`}>
+                        <Database className="w-3.5 h-3.5" />
+                        {analyticsData.db_mode === 'supabase' ? 'Supabase DB Connected' : 'Local Storage'}
+                      </span>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div className="bg-[#18181b] p-4 rounded-xl border border-zinc-800">
                         <span className="text-xs text-zinc-400 block mb-1">Total Tests Completed</span>
@@ -994,6 +1558,40 @@ export default function App() {
                         </div>
                       </div>
                     </div>
+
+                    {analyticsData.stats.subject_totals && (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono text-xs">
+                        {['Chemistry', 'Physics', 'Maths'].map(subj => {
+                          const s = analyticsData.stats.subject_totals[subj] || { correct: 0, wrong: 0, score: 0, total: 0 };
+                          const attempted = s.correct + s.wrong;
+                          const acc = attempted > 0 ? Math.round((s.correct / attempted) * 100) : 0;
+                          return (
+                            <div key={subj} className="bg-[#18181b] p-4 rounded-xl border border-zinc-800 flex items-center justify-between">
+                              <div>
+                                <div className="text-zinc-400 text-[10px] uppercase">{subj}</div>
+                                <div className="text-sm font-bold text-zinc-100 mt-0.5">Net {s.score} pts</div>
+                                <div className="text-[11px] text-zinc-500 mt-0.5">{s.correct}✓ / {s.wrong}✗ ({s.total} Qs)</div>
+                              </div>
+                              <span className="text-base font-bold text-emerald-400">{acc}%</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {analyticsData.stats.error_tag_counts && (
+                      <div className="bg-[#18181b] p-5 rounded-xl border border-zinc-800">
+                        <h3 className="text-sm font-bold text-zinc-200 mb-3">Mistake Root-Cause Breakdown (K / S / A / T)</h3>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
+                          {ERROR_TAGS.map(t => (
+                            <div key={t.code} className="bg-[#121212] p-3 rounded-lg border border-zinc-800 flex items-center justify-between">
+                              <span className="text-zinc-300">{t.code} • {t.label}</span>
+                              <strong className="text-zinc-100">{analyticsData.stats.error_tag_counts[t.code] || 0}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="bg-[#18181b] p-5 rounded-xl border border-zinc-800">
                       <h3 className="text-sm font-bold text-zinc-200 mb-3 flex items-center gap-2">
@@ -1054,7 +1652,7 @@ export default function App() {
               <div className="space-y-6">
                 {/* Admin System Summary Cards */}
                 {adminStats && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
                     <div className="bg-[#18181b] p-4 rounded-xl border border-zinc-800">
                       <span className="text-zinc-500 block text-[10px] uppercase">Question Bank</span>
                       <strong className="text-xl font-bold text-zinc-100">{adminStats.total_questions} Qs</strong>
@@ -1068,8 +1666,12 @@ export default function App() {
                       <strong className="text-xl font-bold text-amber-400">{adminStats.total_attempts}</strong>
                     </div>
                     <div className="bg-[#18181b] p-4 rounded-xl border border-zinc-800">
-                      <span className="text-zinc-500 block text-[10px] uppercase">Database Size</span>
-                      <strong className="text-xl font-bold text-sky-400">{adminStats.storage_size_kb} KB</strong>
+                      <span className="text-zinc-500 block text-[10px] uppercase">Bookmarks</span>
+                      <strong className="text-xl font-bold text-purple-400">{adminStats.total_bookmarks || 0}</strong>
+                    </div>
+                    <div className="bg-[#18181b] p-4 rounded-xl border border-zinc-800">
+                      <span className="text-zinc-500 block text-[10px] uppercase">Storage Mode</span>
+                      <strong className="text-sm font-bold text-sky-400 uppercase">{adminStats.db_mode || 'local'} ({adminStats.storage_size_kb} KB)</strong>
                     </div>
                   </div>
                 )}
@@ -1103,7 +1705,7 @@ export default function App() {
                         value={adminSearch}
                         onChange={(e) => {
                           setAdminSearch(e.target.value);
-                          fetchAdminQuestions(1, e.target.value, adminSubjFilter);
+                          fetchAdminQuestions(1, e.target.value, adminSubjFilter, adminChapFilter);
                         }}
                         className="bg-[#121212] border border-zinc-800 rounded-md pl-8 pr-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-emerald-500 w-56 font-mono"
                       />
@@ -1113,7 +1715,8 @@ export default function App() {
                       value={adminSubjFilter}
                       onChange={(e) => {
                         setAdminSubjFilter(e.target.value);
-                        fetchAdminQuestions(1, adminSearch, e.target.value);
+                        setAdminChapFilter('All');
+                        fetchAdminQuestions(1, adminSearch, e.target.value, 'All');
                       }}
                       className="bg-[#121212] border border-zinc-800 text-zinc-300 text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-emerald-500 font-mono"
                     >
@@ -1121,6 +1724,22 @@ export default function App() {
                       <option value="Chemistry">Chemistry</option>
                       <option value="Physics">Physics</option>
                       <option value="Maths">Maths</option>
+                    </select>
+
+                    <select
+                      value={adminChapFilter}
+                      onChange={(e) => {
+                        setAdminChapFilter(e.target.value);
+                        fetchAdminQuestions(1, adminSearch, adminSubjFilter, e.target.value);
+                      }}
+                      className="bg-[#121212] border border-zinc-800 text-zinc-300 text-xs rounded-md px-3 py-1.5 focus:outline-none focus:border-emerald-500 font-mono max-w-[200px]"
+                    >
+                      <option value="All">All Chapters</option>
+                      {chapters
+                        .filter(c => adminSubjFilter === 'All' || c.subject === adminSubjFilter)
+                        .map(c => (
+                          <option key={c.id} value={c.plan_name}>{c.plan_name}</option>
+                        ))}
                     </select>
                   </div>
                 </div>
@@ -1185,14 +1804,14 @@ export default function App() {
                     <div className="flex items-center gap-2">
                       <button
                         disabled={adminPage <= 1}
-                        onClick={() => fetchAdminQuestions(adminPage - 1, adminSearch, adminSubjFilter)}
+                        onClick={() => fetchAdminQuestions(adminPage - 1, adminSearch, adminSubjFilter, adminChapFilter)}
                         className="px-3 py-1 bg-zinc-800 disabled:opacity-40 hover:bg-zinc-700 text-zinc-300 rounded border border-zinc-700/60"
                       >
                         Previous
                       </button>
                       <button
                         disabled={adminPage >= adminTotalPages}
-                        onClick={() => fetchAdminQuestions(adminPage + 1, adminSearch, adminSubjFilter)}
+                        onClick={() => fetchAdminQuestions(adminPage + 1, adminSearch, adminSubjFilter, adminChapFilter)}
                         className="px-3 py-1 bg-zinc-800 disabled:opacity-40 hover:bg-zinc-700 text-zinc-300 rounded border border-zinc-700/60"
                       >
                         Next
@@ -1227,7 +1846,19 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <button
+                  onClick={() => setIsPaused(p => !p)}
+                  className={`text-xs font-mono px-3 py-1.5 rounded-md border transition flex items-center gap-1.5 ${
+                    isPaused
+                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                      : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border-zinc-700'
+                  }`}
+                >
+                  {isPaused ? <Play className="w-3.5 h-3.5 fill-current" /> : <Pause className="w-3.5 h-3.5" />}
+                  <span>{isPaused ? 'Resume' : 'Pause'}</span>
+                </button>
+
                 <button
                   onClick={() => setShowQuestionPaper(!showQuestionPaper)}
                   className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-mono px-3 py-1.5 rounded-md border border-zinc-700 transition flex items-center gap-1.5"
@@ -1237,8 +1868,8 @@ export default function App() {
                 </button>
 
                 <div className="flex items-center gap-2 bg-[#121212] px-3.5 py-1.5 rounded-md border border-zinc-800 font-mono font-bold text-xs">
-                  <Clock className="w-4 h-4 text-emerald-400 animate-pulse" />
-                  <span className="text-zinc-400 text-[10px]">TIME LEFT:</span>
+                  <Clock className={`w-4 h-4 ${isPaused ? 'text-amber-400' : 'text-emerald-400 animate-pulse'}`} />
+                  <span className="text-zinc-400 text-[10px]">{isPaused ? 'PAUSED:' : 'TIME LEFT:'}</span>
                   <span className="text-emerald-400 text-sm tracking-widest">{formatTimer(timeLeftSeconds)}</span>
                 </div>
 
@@ -1281,9 +1912,26 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 w-full">
               {/* Question Display Panel */}
               <div className="lg:col-span-3 bg-[#18181b] p-5 rounded-b-xl border border-zinc-800 flex flex-col justify-between min-h-[420px] shadow-sm">
-                {(() => {
+                {isPaused ? (
+                  <div className="flex-1 flex flex-col items-center justify-center py-16 text-center space-y-3">
+                    <Pause className="w-10 h-10 text-amber-400" />
+                    <h3 className="text-base font-bold text-zinc-100">Test Paused</h3>
+                    <p className="text-xs text-zinc-400 font-mono">Timer is paused and question content is hidden.</p>
+                    <button
+                      onClick={() => setIsPaused(false)}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-4 py-2 rounded-lg flex items-center gap-1.5"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      Resume Test
+                    </button>
+                  </div>
+                ) : (() => {
                   const q = currentQuiz.questions[currentQIndex];
+                  if (!q) return null;
                   const userAns = userAnswers[q.id];
+                  const optionEntries = normalizeOptions(q.options);
+                  const isLetterOnly = optionEntries.length === 0 && ['A', 'B', 'C', 'D'].includes((q.correct_ans || '').toUpperCase());
+                  const isBookmarked = !!bookmarkMap[q.id]?.bookmarked;
 
                   return (
                     <div className="w-full">
@@ -1303,6 +1951,16 @@ export default function App() {
                               Priority 1 (2025/26 PYQ)
                             </span>
                           )}
+                          <button
+                            onClick={() => saveQuestionMeta(q.id, { bookmarked: !isBookmarked })}
+                            className={`px-2 py-0.5 rounded border transition flex items-center gap-1 ${
+                              isBookmarked ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-[#121212] border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                            }`}
+                            title="Bookmark for Mistake Vault"
+                          >
+                            <Bookmark className={`w-3 h-3 ${isBookmarked ? 'fill-current' : ''}`} />
+                            <span>{isBookmarked ? 'Saved' : 'Save Q'}</span>
+                          </button>
                         </div>
                       </div>
 
@@ -1312,64 +1970,120 @@ export default function App() {
 
                       {/* Options */}
                       <div className="space-y-2.5 w-full">
-                        {Object.entries(q.options || {}).map(([key, optText]) => {
-                          const isSelected = userAns === key;
+                        {optionEntries.length > 0 ? (
+                          optionEntries.map(([key, optText]) => {
+                            const isSelected = userAns === key;
 
-                          return (
-                            <button
-                              key={key}
-                              onClick={() => selectOption(q.id, key)}
-                              className={`w-full text-left p-3.5 rounded-lg border transition flex items-start gap-3 break-words ${
-                                isSelected
-                                  ? 'bg-emerald-500/10 border-emerald-500/50 text-zinc-100 font-medium ring-1 ring-emerald-500/30'
-                                  : 'bg-[#121212] border-zinc-800 text-zinc-300 hover:border-zinc-700'
-                              }`}
-                            >
-                              <span className={`w-6 h-6 rounded-md border text-xs font-mono font-bold flex items-center justify-center shrink-0 mt-0.5 ${
-                                isSelected ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-                              }`}>
-                                {key}
-                              </span>
-                              <span className="text-xs leading-snug break-words mt-0.5">{optText}</span>
-                            </button>
-                          );
-                        })}
+                            return (
+                              <button
+                                key={key}
+                                onClick={() => selectOption(q.id, key)}
+                                className={`w-full text-left p-3.5 rounded-lg border transition flex items-start gap-3 break-words ${
+                                  isSelected
+                                    ? 'bg-emerald-500/10 border-emerald-500/50 text-zinc-100 font-medium ring-1 ring-emerald-500/30'
+                                    : 'bg-[#121212] border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                                }`}
+                              >
+                                <span className={`w-6 h-6 rounded-md border text-xs font-mono font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+                                  isSelected ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                                }`}>
+                                  {key}
+                                </span>
+                                <span className="text-xs leading-snug break-words mt-0.5">{optText}</span>
+                              </button>
+                            );
+                          })
+                        ) : isLetterOnly ? (
+                          <>
+                            <p className="text-[11px] font-mono text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-md px-3 py-2">
+                              Option text/diagrams were omitted in the source bank for this question; pick A–D or view Solution after submitting.
+                            </p>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {['A', 'B', 'C', 'D'].map(key => {
+                                const isSelected = userAns === key;
+                                return (
+                                  <button
+                                    key={key}
+                                    onClick={() => selectOption(q.id, key)}
+                                    className={`p-3 rounded-lg border text-xs font-mono font-bold transition ${
+                                      isSelected
+                                        ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300'
+                                        : 'bg-[#121212] border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                                    }`}
+                                  >
+                                    Option {key}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="bg-[#121212] border border-zinc-800 rounded-lg p-4 space-y-2">
+                            <label className="block text-xs font-mono text-zinc-400">
+                              Numerical / Integer Answer {q.correct_ans ? '' : '(ungraded — check Solution after submitting)'}
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Type numerical answer..."
+                              value={userAns || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val.trim()) selectOption(q.id, val);
+                                else clearOption(q.id);
+                              }}
+                              className="w-full sm:w-64 bg-[#18181b] border border-zinc-700 rounded-md px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
                 })()}
 
                 {/* Bottom Standard NTA Action Buttons */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-5 mt-6 border-t border-zinc-800">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      onClick={() => saveAndMarkForReview(currentQuiz.questions[currentQIndex].id)}
-                      className="text-xs bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 px-3.5 py-2 rounded-lg transition border border-indigo-500/30 font-medium"
-                    >
-                      Save & Mark for Review
-                    </button>
-                    <button
-                      onClick={() => markForReviewAndNext(currentQuiz.questions[currentQIndex].id)}
-                      className="text-xs bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 px-3.5 py-2 rounded-lg transition border border-purple-500/30 font-medium"
-                    >
-                      Mark for Review & Next
-                    </button>
-                    <button
-                      onClick={() => clearOption(currentQuiz.questions[currentQIndex].id)}
-                      className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3.5 py-2 rounded-lg transition border border-zinc-700/60 font-medium"
-                    >
-                      Clear Response
-                    </button>
-                  </div>
+                {!isPaused && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-5 mt-6 border-t border-zinc-800">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        disabled={currentQIndex === 0}
+                        onClick={navigatePrev}
+                        className="text-xs bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-300 px-3 py-2 rounded-lg transition border border-zinc-700/60 font-medium flex items-center gap-1"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>Previous</span>
+                      </button>
+                      <button
+                        onClick={() => saveAndMarkForReview(currentQuiz.questions[currentQIndex].id)}
+                        className="text-xs bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 px-3.5 py-2 rounded-lg transition border border-indigo-500/30 font-medium"
+                      >
+                        Save & Mark for Review
+                      </button>
+                      <button
+                        onClick={() => markForReviewAndNext(currentQuiz.questions[currentQIndex].id)}
+                        className="text-xs bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 px-3.5 py-2 rounded-lg transition border border-purple-500/30 font-medium"
+                      >
+                        Mark for Review & Next
+                      </button>
+                      <button
+                        onClick={() => clearOption(currentQuiz.questions[currentQIndex].id)}
+                        className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3.5 py-2 rounded-lg transition border border-zinc-700/60 font-medium"
+                      >
+                        Clear Response
+                      </button>
+                    </div>
 
-                  <button
-                    onClick={() => saveAndNext(currentQuiz.questions[currentQIndex].id)}
-                    className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-5 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5 ml-auto"
-                  >
-                    <span>Save & Next</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
+                    <div className="flex items-center gap-3 ml-auto">
+                      <span className="hidden xl:inline text-[10px] font-mono text-zinc-500">Keys: A–D / 1–4, ←/→</span>
+                      <button
+                        onClick={() => saveAndNext(currentQuiz.questions[currentQIndex].id)}
+                        className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-5 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5"
+                      >
+                        <span>{currentQIndex === currentQuiz.questions.length - 1 ? 'Save' : 'Save & Next'}</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Standard NTA Question Palette */}
@@ -1467,12 +2181,18 @@ export default function App() {
                       <span>{q.chapter}</span>
                     </div>
                     <div className="text-xs text-zinc-200 font-medium leading-relaxed">{q.q_text}</div>
-                    <div className="grid grid-cols-2 gap-2 text-xs text-zinc-400 font-mono pt-2">
-                      {Object.entries(q.options || {}).map(([k, val]) => (
-                        <div key={k} className="bg-[#18181b] p-2 rounded border border-zinc-800">
-                          <strong>({k})</strong> {val}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-400 font-mono pt-2">
+                      {normalizeOptions(q.options).length > 0 ? (
+                        normalizeOptions(q.options).map(([k, val]) => (
+                          <div key={k} className="bg-[#18181b] p-2 rounded border border-zinc-800 break-words">
+                            <strong>({k})</strong> {val}
+                          </div>
+                        ))
+                      ) : (
+                        <div className="bg-[#18181b] p-2 rounded border border-zinc-800 text-zinc-500 sm:col-span-2">
+                          Numerical / diagram-based question (no text options in bank)
                         </div>
-                      ))}
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1538,7 +2258,11 @@ export default function App() {
                   <label className="block text-zinc-400 font-mono mb-1">Subject</label>
                   <select
                     value={qFormData.subject}
-                    onChange={(e) => setQFormData({ ...qFormData, subject: e.target.value })}
+                    onChange={(e) => {
+                      const subj = e.target.value;
+                      const firstChap = chapters.find(c => c.subject === subj)?.plan_name || qFormData.chapter;
+                      setQFormData({ ...qFormData, subject: subj, chapter: firstChap });
+                    }}
                     className="w-full bg-[#121212] border border-zinc-800 rounded p-2 text-zinc-200 focus:outline-none focus:border-emerald-500 font-mono"
                   >
                     <option value="Chemistry">Chemistry</option>
@@ -1549,13 +2273,21 @@ export default function App() {
 
                 <div>
                   <label className="block text-zinc-400 font-mono mb-1">Chapter Name</label>
-                  <input
-                    type="text"
+                  <select
                     required
                     value={qFormData.chapter}
                     onChange={(e) => setQFormData({ ...qFormData, chapter: e.target.value })}
-                    className="w-full bg-[#121212] border border-zinc-800 rounded p-2 text-zinc-200 focus:outline-none focus:border-emerald-500"
-                  />
+                    className="w-full bg-[#121212] border border-zinc-800 rounded p-2 text-zinc-200 focus:outline-none focus:border-emerald-500 font-mono"
+                  >
+                    {!chapters.some(c => c.subject === qFormData.subject && c.plan_name === qFormData.chapter) && qFormData.chapter && (
+                      <option value={qFormData.chapter}>{qFormData.chapter}</option>
+                    )}
+                    {chapters
+                      .filter(c => c.subject === qFormData.subject)
+                      .map(c => (
+                        <option key={c.id} value={c.plan_name}>{c.plan_name}</option>
+                      ))}
+                  </select>
                 </div>
 
                 <div>
@@ -1712,6 +2444,27 @@ export default function App() {
                   </strong>
                 </div>
               </div>
+
+              {quizResult.subject_breakdown && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3 font-mono text-xs">
+                  {Object.entries(quizResult.subject_breakdown)
+                    .filter(([, s]) => s.total > 0)
+                    .map(([subj, s]) => {
+                      const attempted = s.correct + s.wrong;
+                      const acc = attempted > 0 ? Math.round((s.correct / attempted) * 100) : 0;
+                      return (
+                        <div key={subj} className="bg-[#121212] p-3 rounded-lg border border-zinc-800 flex items-center justify-between">
+                          <div>
+                            <span className="text-zinc-400 text-[10px] uppercase block">{subj}</span>
+                            <span className="text-zinc-200 font-bold">{s.score} / {s.total * 4}</span>
+                            <span className="text-zinc-500 text-[10px] ml-2">({s.correct}✓ {s.wrong}✗)</span>
+                          </div>
+                          <span className="text-emerald-400 font-bold">{acc}%</span>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
             </div>
 
             {quizResult.weak_chapters && quizResult.weak_chapters.length > 0 && (
@@ -1735,8 +2488,8 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
                 <h3 className="font-semibold text-zinc-100 text-sm">Detailed Solutions</h3>
 
-                <div className="flex items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800 text-xs font-mono">
-                  {['all', 'correct', 'wrong', 'unattempted'].map(f => (
+                <div className="flex flex-wrap items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800 text-xs font-mono">
+                  {['all', 'correct', 'wrong', 'unattempted', 'ungraded'].map(f => (
                     <button
                       key={f}
                       onClick={() => setReviewFilter(f)}
@@ -1762,21 +2515,52 @@ export default function App() {
                     } else if (q.status === 'wrong') {
                       borderClass = 'border-rose-500/30';
                       badgeClass = 'bg-rose-500/10 text-rose-400 border-rose-500/20';
+                    } else if (q.status === 'ungraded') {
+                      borderClass = 'border-amber-500/30';
+                      badgeClass = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
                     }
+
+                    const meta = bookmarkMap[q.id] || { bookmarked: false, tag: '', note: '' };
 
                     return (
                       <div key={q.id} className={`bg-[#121212] p-4 rounded-xl border ${borderClass} space-y-2.5 break-words`}>
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className="text-[11px] font-mono bg-zinc-800 text-zinc-300 px-2 py-0.5 rounded">
                               Q{idx + 1}
                             </span>
                             <span className="text-xs text-zinc-400">{q.subject} • {q.chapter}</span>
+                            {q.time_spent_seconds > 0 && (
+                              <span className="text-[10px] font-mono text-zinc-500">• {q.time_spent_seconds}s</span>
+                            )}
                           </div>
 
-                          <span className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded border capitalize ${badgeClass}`}>
-                            {q.status} ({q.score >= 0 ? `+${q.score}` : q.score})
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {ERROR_TAGS.map(t => (
+                              <button
+                                key={t.code}
+                                onClick={() => saveQuestionMeta(q.id, { tag: meta.tag === t.code ? '' : t.code })}
+                                className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition ${
+                                  meta.tag === t.code ? t.activeCls : 'bg-[#18181b] border-zinc-800 text-zinc-500 hover:text-zinc-300'
+                                }`}
+                                title={`Tag as ${t.label}`}
+                              >
+                                {t.code}
+                              </button>
+                            ))}
+                            <button
+                              onClick={() => saveQuestionMeta(q.id, { bookmarked: !meta.bookmarked })}
+                              className={`p-1 rounded border transition ${
+                                meta.bookmarked ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-[#18181b] border-zinc-800 text-zinc-500 hover:text-zinc-300'
+                              }`}
+                              title="Bookmark Question"
+                            >
+                              <Bookmark className={`w-3 h-3 ${meta.bookmarked ? 'fill-current' : ''}`} />
+                            </button>
+                            <span className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded border capitalize ${badgeClass}`}>
+                              {q.status} ({q.score > 0 ? `+${q.score}` : q.score})
+                            </span>
+                          </div>
                         </div>
 
                         <div className="text-zinc-200 text-xs sm:text-sm font-medium leading-relaxed whitespace-pre-line break-words">
@@ -1785,12 +2569,14 @@ export default function App() {
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
                           <div className={`p-2 rounded border ${
-                            q.user_ans ? (q.status === 'correct' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-rose-500/10 border-rose-500/30 text-rose-400') : 'bg-zinc-800/50 border-zinc-800 text-zinc-500'
+                            q.user_ans
+                              ? (q.status === 'correct' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : q.status === 'ungraded' ? 'bg-amber-500/10 border-amber-500/30 text-amber-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-400')
+                              : 'bg-zinc-800/50 border-zinc-800 text-zinc-500'
                           }`}>
                             Your Answer: <strong>{q.user_ans || 'Not Attempted'}</strong>
                           </div>
                           <div className="p-2 rounded border bg-emerald-500/10 border-emerald-500/30 text-emerald-400">
-                            Correct Answer: <strong>{q.correct_ans}</strong>
+                            Correct Answer: <strong>{q.correct_ans || 'See Solution below'}</strong>
                           </div>
                         </div>
 

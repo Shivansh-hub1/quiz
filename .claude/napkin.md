@@ -1,0 +1,27 @@
+# Napkin Runbook
+
+## Curation Rules
+- Re-prioritize on every read.
+- Keep recurring, high-value notes only.
+- Max 10 items per category.
+- Each item includes date + "Do instead".
+
+## Execution & Validation (Highest Priority)
+1. **[2026-12-08] `dist/` is git-tracked in this repo (`vercel.json` serves `dist/`)**
+   Do instead: Always run `npm run build` after any edit under `src/` or `index.html` before verifying or pushing to deploy.
+2. **[2026-12-08] Question bank `options` shapes are mixed**
+   Do instead: Normalize `q.options` (handles `[{ badge, text }]` arrays from `jee-main-question-bank.json`, `{ A, B, C, D }` objects from Admin edits, and `[]` for numerical/missing-option questions) in one helper before rendering or editing.
+
+## Domain Behavior Guardrails
+1. **[2026-12-08] `CHAPTER_CALENDAR` names differ from `jee-main-question-bank.json` `chapter` fields**
+   Do instead: Keep `CHAPTER_ALIASES` / `resolveChapter` in `server.js` as the single source of truth shared across `/api/chapters`, `/api/quiz/*`, and `/api/progress`.
+2. **[2026-12-08] 198 numerical questions in the bank have `options: []` and `correct_ans: ""`**
+   Do instead: Treat missing `correct_ans` as `ungraded` (0 marks) in `/api/submit-test` instead of penalizing `-1`, and prefer valid MCQs first in mixed quizzes (`/api/quiz/daily`, `/weekly`, `/full-mock`).
+
+## Shell & Hosting Reliability
+1. **[2026-12-08] Supabase Storage bucket `quiz-db` stores persistent JSON state (`attempts.json`, `bookmarks.json`, `custom-questions.json`)**
+   Do instead: Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env` (and Vercel project env vars); keep `DISABLE_REMOTE_DB=1` in offline/automated tests so live cloud data stays clean.
+2. **[2026-12-08] Vercel Serverless Functions mount `/var/task` (`__dirname`) read-only (`EROFS`)**
+   Do instead: Fall back to `os.tmpdir()` (`/tmp`) for local JSON writes when Supabase env vars are absent, and mirror attempts in client `localStorage` as backup.
+3. **[2026-12-08] Vite does not copy root HTML files like `jee-2027-plan-review.html` into `dist/`**
+   Do instead: Keep the `vite.config.js` `closeBundle` copy step (or place static pages in `public/`) so `/jee-2027-plan-review.html` resolves in production.
