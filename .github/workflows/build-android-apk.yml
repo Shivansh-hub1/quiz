@@ -5,6 +5,13 @@ on:
     branches: [ main, master ]
     paths:
       - 'android-app/**'
+      - 'src/**'
+      - 'shared/**'
+      - 'public/**'
+      - 'jee-main-question-bank.json'
+      - 'index.html'
+      - 'vite.config.js'
+      - 'package.json'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
     inputs:
@@ -60,6 +67,20 @@ jobs:
           if [ -z "$NAME" ]; then NAME="1.0.${{ github.run_number }}"; fi
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 20 & bundle offline web assets into APK
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Build offline web bundle & copy into android assets
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          mkdir -p android-app/app/src/main/assets/web
+          cp -r dist/* android-app/app/src/main/assets/web/
 
       - name: Run unit tests and assemble Debug APK
         working-directory: ./android-app

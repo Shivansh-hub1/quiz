@@ -7,11 +7,46 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      name: 'copy-schedule-html',
+      name: 'emit-offline-assets',
+      configureServer(server) {
+        server.middlewares.use('/offline-bank.json', (req, res) => {
+          const qbPath = path.resolve(__dirname, 'jee-main-question-bank.json');
+          const raw = JSON.parse(fs.readFileSync(qbPath, 'utf8'));
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(raw.questions || []));
+        });
+      },
       closeBundle() {
-        const src = path.resolve(__dirname, 'jee-2027-plan-review.html');
-        const dest = path.resolve(__dirname, 'dist', 'jee-2027-plan-review.html');
-        if (fs.existsSync(src)) fs.copyFileSync(src, dest);
+        const distDir = path.resolve(__dirname, 'dist');
+        const scheduleSrc = path.resolve(__dirname, 'jee-2027-plan-review.html');
+        if (fs.existsSync(scheduleSrc)) {
+          fs.copyFileSync(scheduleSrc, path.join(distDir, 'jee-2027-plan-review.html'));
+        }
+
+        const qbPath = path.resolve(__dirname, 'jee-main-question-bank.json');
+        if (fs.existsSync(qbPath)) {
+          const raw = JSON.parse(fs.readFileSync(qbPath, 'utf8'));
+          fs.writeFileSync(path.join(distDir, 'offline-bank.json'), JSON.stringify(raw.questions || []));
+        }
+
+        const swPath = path.join(distDir, 'sw.js');
+        if (fs.existsSync(swPath)) {
+          const assetsDir = path.join(distDir, 'assets');
+          const builtAssets = fs.existsSync(assetsDir)
+            ? fs.readdirSync(assetsDir).map((f) => `/assets/${f}`)
+            : [];
+          const precacheList = [
+            '/',
+            '/index.html',
+            '/manifest.webmanifest',
+            '/icon.svg',
+            '/offline-bank.json',
+            '/jee-2027-plan-review.html',
+            ...builtAssets
+          ];
+          const swContent = fs.readFileSync(swPath, 'utf8').replace('__PRECACHE_ASSETS__', JSON.stringify(precacheList));
+          fs.writeFileSync(swPath, swContent);
+        }
       }
     }
   ],

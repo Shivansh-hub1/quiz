@@ -81,4 +81,17 @@ class RemoteConfigAndUpdateTest {
         assertEquals("http://192.168.1.5:3000", UrlUtils.normalizeServerUrl("http://192.168.1.5:3000/", "https://fallback"))
         assertEquals("https://fallback", UrlUtils.normalizeServerUrl("   ", "https://fallback/"))
     }
+
+    @Test
+    fun offlineAssetUtilsMapsPathsAndMimeTypesSafely() {
+        assertEquals("web/index.html", OfflineAssetUtils.resolveAssetPath("/"))
+        assertEquals("web/index.html", OfflineAssetUtils.resolveAssetPath(""))
+        assertEquals("web/offline-bank.json", OfflineAssetUtils.resolveAssetPath("/offline-bank.json?v=1"))
+        assertEquals("web/assets/index.js", OfflineAssetUtils.resolveAssetPath("/assets/index.js"))
+        assertEquals(null, OfflineAssetUtils.resolveAssetPath("/api/chapters"))
+        assertEquals(null, OfflineAssetUtils.resolveAssetPath("/../secret"))
+        assertEquals("application/javascript", OfflineAssetUtils.guessMimeType("web/assets/app.js"))
+        assertEquals("text/css", OfflineAssetUtils.guessMimeType("web/assets/app.css"))
+        assertEquals("application/json", OfflineAssetUtils.guessMimeType("web/offline-bank.json"))
+    }
 }

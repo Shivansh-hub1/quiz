@@ -5,8 +5,21 @@ import {
   Target, Zap, ExternalLink, Search, ShieldAlert, ArrowRight,
   Layers, Check, RefreshCw, Plus, Trash2, Edit3, FileText, User,
   HelpCircle, X, Sliders, ChevronLeft, Bookmark, Flame, Database,
-  Lock, Smartphone, Bell
+  Lock, Smartphone, Bell, WifiOff
 } from 'lucide-react';
+import {
+  offlineEngine,
+  loadOfflineBank,
+  getCachedAttempts,
+  saveCachedAttempt,
+  cacheBookmarkMap,
+  getCachedConfigEnvelope,
+  cacheConfigEnvelope,
+  getPendingSyncCount,
+  flushPendingSync,
+  clearOfflineAttemptsCache,
+  fetchWithTimeout
+} from './offlineStore';
 
 const SUP_START = '\uE000';
 const SUB_START = '\uE001';
@@ -92,13 +105,25 @@ const MathText = ({ text }) => {
   );
 };
 
+const DiagramImg = ({ src, alt, className = '' }) => {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div className="text-[11px] font-mono text-zinc-600 px-2 py-1.5">
+        Diagram unavailable offline (reconnect once to cache)
+      </div>
+    );
+  }
+  return <img src={src} alt={alt} onError={() => setFailed(true)} className={className} />;
+};
+
 const QuestionImages = ({ images }) => {
   if (!Array.isArray(images) || images.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-3 my-3">
       {images.map((src, idx) => (
         <div key={idx} className="bg-white p-2.5 rounded-lg border border-zinc-700 inline-block max-w-full shadow-sm">
-          <img src={src} alt={`Question diagram ${idx + 1}`} className="max-h-64 max-w-full object-contain mx-auto" />
+          <DiagramImg src={src} alt={`Question diagram ${idx + 1}`} className="max-h-64 max-w-full object-contain mx-auto" />
         </div>
       ))}
     </div>
@@ -167,7 +192,6 @@ const QuestionText = ({ text, className = '' }) => {
   );
 };
 
-const ATTEMPTS_KEY = 'ff_jee_attempts_v1';
 const ERROR_TAGS = [
   { code: 'K', label: 'Knowledge', activeCls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
   { code: 'S', label: 'Silly', activeCls: 'bg-rose-500/20 text-rose-300 border-rose-500/40' },
@@ -218,7 +242,7 @@ const OptionImagesPreview = ({ options, correctAns, userAns }) => {
               {opt.text && <div className="text-zinc-300 break-words"><MathText text={opt.text} /></div>}
               {opt.image && (
                 <div className="bg-white p-1.5 rounded border border-zinc-700 inline-block max-w-full">
-                  <img src={opt.image} alt={`Option ${opt.key}`} className="max-h-36 max-w-full object-contain" />
+                  <DiagramImg src={opt.image} alt={`Option ${opt.key}`} className="max-h-36 max-w-full object-contain" />
                 </div>
               )}
             </div>
@@ -229,25 +253,9 @@ const OptionImagesPreview = ({ options, correctAns, userAns }) => {
   );
 };
 
-const readLocalAttempts = () => {
-  try {
-    const raw = JSON.parse(localStorage.getItem(ATTEMPTS_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-};
-
-const saveLocalAttempt = (attempt) => {
-  try {
-    const existing = readLocalAttempts().filter(a => a.id !== attempt.id);
-    localStorage.setItem(ATTEMPTS_KEY, JSON.stringify([attempt, ...existing].slice(0, 50)));
-  } catch {}
-};
-
 const mergeAnalyticsData = (serverData) => {
   const serverIds = new Set(serverData.attempt_ids || (serverData.recent_attempts || []).map(a => a.id));
-  const missingLocal = readLocalAttempts().filter(a => !serverIds.has(a.id));
+  const missingLocal = getCachedAttempts().filter(a => !serverIds.has(a.id));
   if (missingLocal.length === 0) return serverData;
 
   const extraQ = missingLocal.reduce((s, a) => s + (a.total_questions || 0), 0);
@@ -277,7 +285,7 @@ const mergeAnalyticsData = (serverData) => {
 
 const mergeProgressData = (serverData) => {
   const serverIds = new Set(serverData.attempt_ids || []);
-  const missingLocal = readLocalAttempts().filter(a => !serverIds.has(a.id));
+  const missingLocal = getCachedAttempts().filter(a => !serverIds.has(a.id));
   if (missingLocal.length === 0) return serverData;
 
   const extraMap = {};
@@ -356,6 +364,11 @@ export default function App() {
   const [progressFilter, setProgressFilter] = useState('All');
   const [progressSearch, setProgressSearch] = useState('');
 
+  // Offline & Sync state
+  const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  const [offlineBankCount, setOfflineBankCount] = useState(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState(() => getPendingSyncCount());
+
   // Admin Panel & Remote Control state
   const [remoteConfig, setRemoteConfig] = useState(null);
   const [pinRequired, setPinRequired] = useState(false);
@@ -390,12 +403,37 @@ export default function App() {
     explanation: ''
   });
 
+  const syncQueuedUpdates = async () => {
+    const res = await flushPendingSync();
+    setPendingSyncCount(getPendingSyncCount());
+    if (res.synced > 0) {
+      fetchAnalytics();
+      fetchProgress();
+      fetchBookmarks();
+    }
+  };
+
   useEffect(() => {
+    loadOfflineBank().then((qs) => setOfflineBankCount(qs.length)).catch(() => {});
     fetchAppConfig();
     fetchChapters();
-    fetchAnalytics();
-    fetchProgress();
-    fetchBookmarks();
+    syncQueuedUpdates().finally(() => {
+      fetchAnalytics();
+      fetchProgress();
+      fetchBookmarks();
+    });
+    const onOnline = () => {
+      setIsOffline(false);
+      fetchAppConfig();
+      syncQueuedUpdates();
+    };
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
   }, []);
 
   useEffect(() => {
@@ -471,50 +509,79 @@ export default function App() {
 
   const fetchChapters = async () => {
     try {
-      const res = await fetch('/api/chapters');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+      const res = await fetchWithTimeout('/api/chapters');
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        setIsOffline(false);
         setChapters(data.chapters);
+        return;
       }
+    } catch {
+      setIsOffline(true);
+    }
+    try {
+      const off = await offlineEngine.chapters();
+      if (off.success) setChapters(off.chapters);
     } catch (e) {
-      console.error('Failed to fetch chapters:', e);
+      console.error('Failed to fetch chapters offline:', e);
     }
   };
 
   const fetchAnalytics = async () => {
     try {
-      const res = await fetch('/api/analytics');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+      const res = await fetchWithTimeout('/api/analytics');
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        setIsOffline(false);
+        (data.recent_attempts || []).forEach(saveCachedAttempt);
         setAnalyticsData(mergeAnalyticsData(data));
+        return;
       }
-    } catch (e) {
-      console.error('Failed to fetch analytics:', e);
+    } catch {
+      setIsOffline(true);
     }
+    setAnalyticsData(offlineEngine.analytics());
   };
 
   const fetchProgress = async () => {
     try {
-      const res = await fetch('/api/progress');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+      const res = await fetchWithTimeout('/api/progress');
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        setIsOffline(false);
         setProgressData(mergeProgressData(data));
+        return;
       }
-    } catch (e) {
-      console.error('Failed to fetch progress:', e);
+    } catch {
+      setIsOffline(true);
     }
+    setProgressData(offlineEngine.progress());
   };
 
   const fetchBookmarks = async () => {
     try {
-      const res = await fetch('/api/bookmarks');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+      const res = await fetchWithTimeout('/api/bookmarks');
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        setIsOffline(false);
+        cacheBookmarkMap(data.tags || {});
         setVaultData(data);
         setBookmarkMap(data.tags || {});
+        return;
       }
+    } catch {
+      setIsOffline(true);
+    }
+    try {
+      const off = await offlineEngine.vault();
+      setVaultData(off);
+      setBookmarkMap(off.tags || {});
     } catch (e) {
-      console.error('Failed to fetch bookmarks:', e);
+      console.error('Failed to load offline vault:', e);
     }
   };
 
@@ -523,19 +590,26 @@ export default function App() {
     const optimistic = { ...prev, ...patch, q_id: qId };
     setBookmarkMap(curr => ({ ...curr, [qId]: optimistic }));
     try {
-      const res = await fetch('/api/bookmarks', {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+      const res = await fetchWithTimeout('/api/bookmarks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question_id: qId, ...patch })
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        setIsOffline(false);
         fetchBookmarks();
         fetchAnalytics();
+        return;
       }
-    } catch (e) {
-      console.error('Failed to save bookmark/tag:', e);
+    } catch {
+      setIsOffline(true);
     }
+    offlineEngine.saveBookmark(qId, patch);
+    setPendingSyncCount(getPendingSyncCount());
+    fetchBookmarks();
+    fetchAnalytics();
   };
 
   const adminFetch = async (url, options = {}) => {
@@ -553,17 +627,26 @@ export default function App() {
 
   const fetchAppConfig = async () => {
     try {
-      const res = await fetch('/api/app-config');
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+      const res = await fetchWithTimeout('/api/app-config');
       const data = await res.json();
-      if (data.success && data.config) {
+      if (res.ok && data.success && data.config) {
+        cacheConfigEnvelope(data);
         setRemoteConfig(data.config);
         setPinRequired(Boolean(data.pin_required));
         setPinEnvLocked(Boolean(data.pin_env_locked));
         setAdminUnlocked(!data.pin_required || Boolean(adminPin));
         setConfigForm(prev => prev || { ...data.config, new_admin_pin: '' });
+        return;
       }
-    } catch (e) {
-      console.error('Failed to fetch app config:', e);
+    } catch {}
+    const cached = getCachedConfigEnvelope();
+    if (cached?.config) {
+      setRemoteConfig(cached.config);
+      setPinRequired(Boolean(cached.pin_required));
+      setPinEnvLocked(Boolean(cached.pin_env_locked));
+      setAdminUnlocked(!cached.pin_required || Boolean(adminPin));
+      setConfigForm(prev => prev || { ...cached.config, new_admin_pin: '' });
     }
   };
 
@@ -690,114 +773,84 @@ export default function App() {
     }
   };
 
-  const startDailyQuiz = async (day) => {
+  const startQuizRequest = async (url, offlineLoader, errorLabel) => {
     setLoading(true);
     try {
-      const url = `/api/quiz/daily?day=${day}&subject=${encodeURIComponent(dailySubject)}&priority=${dailyP1Only ? '1' : 'all'}`;
-      const res = await fetch(url);
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIsOffline(true);
+        const off = await offlineLoader();
+        if (off?.success) initQuiz(off);
+        else alert(off?.error || errorLabel);
+        return;
+      }
+      const res = await fetchWithTimeout(url);
       const data = await res.json();
       if (res.ok && data.success) {
+        setIsOffline(false);
         initQuiz(data);
       } else {
-        alert(data.error || 'Failed to load daily quiz');
+        alert(data.error || errorLabel);
       }
-    } catch (e) {
-      alert('Failed to load daily quiz');
+    } catch {
+      setIsOffline(true);
+      try {
+        const off = await offlineLoader();
+        if (off?.success) initQuiz(off);
+        else alert(errorLabel);
+      } catch {
+        alert(errorLabel);
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const startCustomQuiz = async () => {
+  const startDailyQuiz = (day) =>
+    startQuizRequest(
+      `/api/quiz/daily?day=${day}&subject=${encodeURIComponent(dailySubject)}&priority=${dailyP1Only ? '1' : 'all'}`,
+      () => offlineEngine.daily({ day, subject: dailySubject, priority: dailyP1Only ? '1' : 'all' }),
+      'Failed to load daily quiz'
+    );
+
+  const startCustomQuiz = () => {
     if (customSubjects.length === 0) {
       alert('Select at least one subject.');
       return;
     }
-    setLoading(true);
-    try {
-      const url = `/api/quiz/custom?subjects=${encodeURIComponent(customSubjects.join(','))}&count=${customCount}&priority=${customP1Only ? '1' : 'all'}`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (res.ok && data.success) {
-        initQuiz(data);
-      } else {
-        alert(data.error || 'Failed to load custom drill');
-      }
-    } catch (e) {
-      alert('Failed to load custom drill');
-    } finally {
-      setLoading(false);
-    }
+    return startQuizRequest(
+      `/api/quiz/custom?subjects=${encodeURIComponent(customSubjects.join(','))}&count=${customCount}&priority=${customP1Only ? '1' : 'all'}`,
+      () => offlineEngine.custom({ subjects: customSubjects, count: customCount, priority: customP1Only ? '1' : 'all' }),
+      'Failed to load custom drill'
+    );
   };
 
-  const startMistakeQuiz = async () => {
-    setLoading(true);
-    try {
-      const url = `/api/quiz/mistakes?mode=${encodeURIComponent(vaultMode)}&tag=${encodeURIComponent(vaultTagFilter)}&limit=30`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (res.ok && data.success) {
-        initQuiz(data);
-      } else {
-        alert(data.error || 'Failed to load mistake quiz');
-      }
-    } catch (e) {
-      alert('Failed to load mistake quiz');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const startMistakeQuiz = () =>
+    startQuizRequest(
+      `/api/quiz/mistakes?mode=${encodeURIComponent(vaultMode)}&tag=${encodeURIComponent(vaultTagFilter)}&limit=30`,
+      () => offlineEngine.mistakesQuiz({ mode: vaultMode, tag: vaultTagFilter, limit: 30 }),
+      'Failed to load mistake quiz'
+    );
 
-  const startChapterQuiz = async (chapterId, testNum = 1) => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/quiz/chapter?chapter_id=${chapterId}&test_num=${testNum}`);
-      const data = await res.json();
-      if (res.ok && data.success) {
-        initQuiz(data);
-      } else {
-        alert(data.error || 'Failed to load chapter test');
-      }
-    } catch (e) {
-      alert('Failed to load chapter test');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const startChapterQuiz = (chapterId, testNum = 1) =>
+    startQuizRequest(
+      `/api/quiz/chapter?chapter_id=${chapterId}&test_num=${testNum}`,
+      () => offlineEngine.chapter({ chapter_id: chapterId, test_num: testNum }),
+      'Failed to load chapter test'
+    );
 
-  const startWeeklyQuiz = async (week) => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/quiz/weekly?week=${week}`);
-      const data = await res.json();
-      if (res.ok && data.success) {
-        initQuiz(data);
-      } else {
-        alert(data.error || 'Failed to load weekly test');
-      }
-    } catch (e) {
-      alert('Failed to load weekly test');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const startWeeklyQuiz = (week) =>
+    startQuizRequest(
+      `/api/quiz/weekly?week=${week}`,
+      () => offlineEngine.weekly({ week }),
+      'Failed to load weekly test'
+    );
 
-  const startFullMock = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/quiz/full-mock');
-      const data = await res.json();
-      if (res.ok && data.success) {
-        initQuiz(data);
-      } else {
-        alert(data.error || 'Failed to load full mock test');
-      }
-    } catch (e) {
-      alert('Failed to load full mock test');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const startFullMock = () =>
+    startQuizRequest(
+      '/api/quiz/full-mock',
+      () => offlineEngine.fullMock(),
+      'Failed to load full mock test'
+    );
 
   const initQuiz = (quizData) => {
     if (!quizData?.questions?.length) {
@@ -912,31 +965,43 @@ export default function App() {
     setShowSubmitModal(false);
     setIsPaused(false);
     setLoading(true);
+    const payload = {
+      client_attempt_id: 'att_' + Date.now(),
+      date: new Date().toISOString(),
+      quiz_title: currentQuiz.quiz_title,
+      user_answers: userAnswers,
+      questions: currentQuiz.questions,
+      time_spent_seconds: timeSpentSeconds,
+      question_times: questionTimes
+    };
     try {
-      const res = await fetch('/api/submit-test', {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+      const res = await fetchWithTimeout('/api/submit-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          quiz_title: currentQuiz.quiz_title,
-          user_answers: userAnswers,
-          questions: currentQuiz.questions,
-          time_spent_seconds: timeSpentSeconds,
-          question_times: questionTimes
-        })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        saveLocalAttempt(data.result);
+        setIsOffline(false);
+        saveCachedAttempt(data.result);
         setQuizResult(data.result);
         setQuizState('reviewing');
         fetchAnalytics();
         fetchProgress();
         fetchBookmarks();
-      } else {
-        alert(data.error || 'Error submitting test');
+        return;
       }
-    } catch (e) {
-      alert('Error submitting test');
+      alert(data.error || 'Error submitting test');
+    } catch {
+      setIsOffline(true);
+      const off = offlineEngine.submitTest(payload);
+      setPendingSyncCount(getPendingSyncCount());
+      setQuizResult(off.result);
+      setQuizState('reviewing');
+      fetchAnalytics();
+      fetchProgress();
+      fetchBookmarks();
     } finally {
       setLoading(false);
     }
@@ -1053,7 +1118,8 @@ export default function App() {
   const handleResetAttempts = async () => {
     if (!confirm('WARNING: This will permanently delete all saved test attempts! Proceed?')) return;
     try {
-      localStorage.removeItem(ATTEMPTS_KEY);
+      clearOfflineAttemptsCache();
+      setPendingSyncCount(getPendingSyncCount());
       const res = await adminFetch('/api/admin/reset-attempts', { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -1185,7 +1251,25 @@ export default function App() {
             </div>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isOffline ? (
+              <span className="text-[11px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-1.5 rounded-md flex items-center gap-1.5 font-mono">
+                <WifiOff className="w-3 h-3" />
+                <span>Offline ({offlineBankCount ? `${offlineBankCount} Qs` : 'Local'})</span>
+              </span>
+            ) : pendingSyncCount > 0 ? (
+              <button
+                onClick={syncQueuedUpdates}
+                className="text-[11px] bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 px-2.5 py-1.5 rounded-md flex items-center gap-1.5 font-mono transition"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Sync {pendingSyncCount}</span>
+              </button>
+            ) : offlineBankCount ? (
+              <span className="hidden sm:inline-flex text-[10px] text-emerald-400/90 bg-emerald-500/10 border border-emerald-500/20 px-2 py-1 rounded font-mono">
+                Offline Ready ({offlineBankCount} Qs)
+              </span>
+            ) : null}
             {typeof window !== 'undefined' && window.FocusFlowAndroid && (
               <button
                 onClick={() => window.FocusFlowAndroid.openNativeSettings?.()}
@@ -2684,7 +2768,7 @@ export default function App() {
                                 <div className="flex-1 min-w-0 space-y-2">
                                   {optImg && (
                                     <div className="bg-white p-2 rounded-md border border-zinc-700 inline-block max-w-full">
-                                      <img src={optImg} alt={`Option ${key}`} className="max-h-40 max-w-full object-contain" />
+                                      <DiagramImg src={optImg} alt={`Option ${key}`} className="max-h-40 max-w-full object-contain" />
                                     </div>
                                   )}
                                   {optText && (
@@ -2906,7 +2990,7 @@ export default function App() {
                             <div><strong>({k})</strong> {val ? <MathText text={val} /> : null}</div>
                             {optImg && (
                               <div className="bg-white p-1.5 rounded border border-zinc-700 inline-block max-w-full">
-                                <img src={optImg} alt={`Option ${k}`} className="max-h-28 max-w-full object-contain" />
+                                <DiagramImg src={optImg} alt={`Option ${k}`} className="max-h-28 max-w-full object-contain" />
                               </div>
                             )}
                           </div>

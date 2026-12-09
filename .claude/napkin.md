@@ -11,6 +11,8 @@
    Do instead: Always run `npm run build` after any edit under `src/` or `index.html` before verifying or pushing to deploy.
 2. **[2026-12-08] Question bank `options` shapes are mixed**
    Do instead: Normalize `q.options` (handles `[{ badge, text }]` arrays from `jee-main-question-bank.json`, `{ A, B, C, D }` objects from Admin edits, and `[]` for numerical/missing-option questions) in one helper before rendering or editing.
+3. **[2026-12-09] Offline PWA + Android APK assets derive from `shared/quizEngine.js` & `dist/offline-bank.json`**
+   Do instead: Keep quiz/grading/progress/analytics logic in `shared/quizEngine.js` (used by both `server.js` and `src/offlineStore.js`) and run `npm run build` before committing so `dist/sw.js` precaches current hashed assets and `dist/offline-bank.json`.
 
 ## Domain Behavior Guardrails
 1. **[2026-12-08] `CHAPTER_CALENDAR` names differ from `jee-main-question-bank.json` `chapter` fields**

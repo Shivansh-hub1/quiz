@@ -122,3 +122,29 @@ object UrlUtils {
         }
     }
 }
+
+object OfflineAssetUtils {
+    fun resolveAssetPath(urlPath: String?): String? {
+        val clean = (urlPath ?: "/").substringBefore('?').trim()
+        if (clean == "" || clean == "/") return "web/index.html"
+        if (clean.startsWith("/api/") || clean == "/api") return null
+        val rel = clean.trimStart('/')
+        if (rel.contains("..")) return null
+        return "web/$rel"
+    }
+
+    fun guessMimeType(path: String): String {
+        val lower = path.lowercase()
+        return when {
+            lower.endsWith(".html") -> "text/html"
+            lower.endsWith(".js") || lower.endsWith(".mjs") -> "application/javascript"
+            lower.endsWith(".css") -> "text/css"
+            lower.endsWith(".json") -> "application/json"
+            lower.endsWith(".webmanifest") -> "application/manifest+json"
+            lower.endsWith(".svg") -> "image/svg+xml"
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            else -> "application/octet-stream"
+        }
+    }
+}

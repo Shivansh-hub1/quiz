@@ -247,6 +247,28 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
     const delRes = await request(port, 'DELETE', `/api/admin/question/${addRes.body.question.id}`);
     assert.strictEqual(delRes.status, 200);
 
+    // Idempotent offline sync replay deduplication & built PWA offline asset check
+    const syncPayload = {
+      client_attempt_id: 'att_offline_sync_1',
+      quiz_title: 'Offline Replay',
+      time_spent_seconds: 9,
+      user_answers: { q5: 'A' },
+      questions: [{ id: 'q5', subject: 'Maths', chapter: 'Statistics', q_text: 'Q5', options: [{ badge: 'A', text: '1' }], correct_ans: 'A' }]
+    };
+    const s1 = await request(port, 'POST', '/api/submit-test', syncPayload);
+    assert.strictEqual(s1.status, 200);
+    assert.strictEqual(s1.body.deduplicated, false);
+    const s2 = await request(port, 'POST', '/api/submit-test', syncPayload);
+    assert.strictEqual(s2.status, 200);
+    assert.strictEqual(s2.body.deduplicated, true);
+
+    const distHtml = fs.readFileSync(path.join(__dirname, 'dist', 'index.html'), 'utf8');
+    assert(!distHtml.includes('cdn.tailwindcss.com'), 'Offline build must not depend on Tailwind CDN');
+    const distBank = JSON.parse(fs.readFileSync(path.join(__dirname, 'dist', 'offline-bank.json'), 'utf8'));
+    assert(Array.isArray(distBank) && distBank.length >= 1959, 'Offline bank must contain all questions');
+    const distSw = fs.readFileSync(path.join(__dirname, 'dist', 'sw.js'), 'utf8');
+    assert(!distSw.includes('__PRECACHE_ASSETS__') && distSw.includes('/offline-bank.json'), 'Service worker must precache offline assets');
+
     // Verify Vercel read-only /tmp fallback
     process.env.VERCEL = '1';
     const tmpSub = await request(port, 'POST', '/api/submit-test', {

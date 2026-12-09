@@ -1,8 +1,11 @@
 package com.shivansh.focusflowjee
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -10,6 +13,7 @@ import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -30,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var latestConfig: RemoteAppConfig? = null
     private var isQuizActive = false
     private var adminBypassMaintenance = false
+    private var useBundledOffline = false
     private var loadedServerUrl = ""
 
     private val settingsLauncher = registerForActivityResult(
@@ -145,6 +150,16 @@ class MainActivity : AppCompatActivity() {
                 return false
             }
 
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val targetUri = request?.url ?: return null
+                val configuredHost = Uri.parse(prefs.serverUrl).host
+                if (configuredHost != null && targetUri.host != configuredHost) return null
+                if (!useBundledOffline && isNetworkOnline()) return null
+
+                val assetPath = OfflineAssetUtils.resolveAssetPath(targetUri.path) ?: return null
+                return openBundledAssetResponse(assetPath)
+            }
+
             override fun onReceivedError(
                 view: WebView?,
                 request: WebResourceRequest?,
@@ -152,6 +167,13 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (request?.isForMainFrame == true) {
                     binding.swipeRefresh.isRefreshing = false
+                    if (!useBundledOffline && hasBundledAsset("web/index.html")) {
+                        useBundledOffline = true
+                        binding.errorOverlay.visibility = View.GONE
+                        binding.tvTargetChip.text = "Offline Ready"
+                        binding.webView.reload()
+                        return
+                    }
                     binding.tvErrorMsg.text = "${prefs.serverUrl}\n(${error?.description ?: "Network unavailable"})"
                     binding.errorOverlay.visibility = View.VISIBLE
                 }
@@ -161,10 +183,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupControls() {
         binding.swipeRefresh.setOnRefreshListener {
+            useBundledOffline = false
             binding.webView.reload()
             syncRemoteConfig(manualUpdateCheck = false)
         }
         binding.btnRefresh.setOnClickListener {
+            useBundledOffline = false
             binding.errorOverlay.visibility = View.GONE
             binding.webView.reload()
             syncRemoteConfig(manualUpdateCheck = false)
@@ -172,6 +196,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnSettings.setOnClickListener { openSettingsScreen() }
         binding.btnErrorSettings.setOnClickListener { openSettingsScreen() }
         binding.btnRetry.setOnClickListener {
+            useBundledOffline = false
             binding.errorOverlay.visibility = View.GONE
             loadQuizUrl(prefs.serverUrl)
             syncRemoteConfig(manualUpdateCheck = false)
@@ -226,8 +251,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadQuizUrl(url: String) {
+        useBundledOffline = !isNetworkOnline() && hasBundledAsset("web/index.html")
         binding.errorOverlay.visibility = View.GONE
         binding.webView.loadUrl(url)
+    }
+
+    private fun isNetworkOnline(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    private fun hasBundledAsset(assetPath: String): Boolean {
+        return try {
+            assets.open(assetPath).use { true }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openBundledAssetResponse(assetPath: String): WebResourceResponse? {
+        return try {
+            val stream = assets.open(assetPath)
+            val mime = OfflineAssetUtils.guessMimeType(assetPath)
+            WebResourceResponse(
+                mime,
+                "UTF-8",
+                200,
+                "OK",
+                mapOf("Access-Control-Allow-Origin" to "*"),
+                stream
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun openSettingsScreen() {
