@@ -15,8 +15,12 @@
 ## Domain Behavior Guardrails
 1. **[2026-12-08] `CHAPTER_CALENDAR` names differ from `jee-main-question-bank.json` `chapter` fields**
    Do instead: Keep `CHAPTER_ALIASES` / `resolveChapter` in `server.js` as the single source of truth shared across `/api/chapters`, `/api/quiz/*`, and `/api/progress`.
-2. **[2026-12-08] 198 numerical questions in the bank have `options: []` and `correct_ans: ""`**
-   Do instead: Treat missing `correct_ans` as `ungraded` (0 marks) in `/api/submit-test` instead of penalizing `-1`, and prefer valid MCQs first in mixed quizzes (`/api/quiz/daily`, `/weekly`, `/full-mock`).
+2. **[2026-12-08] 198 numerical questions in the bank had `options: []` and `correct_ans: ""`**
+   Do instead: Re-run `scripts/repair-question-bank.js` if updating the scraped bank so tabular Match Lists, A–D option order, and solution-derived `correct_ans` stay clean; keep `ungraded` handling in `/api/submit-test` for the remaining unresolvable items.
+3. **[2026-12-08] Match List and table stems use Markdown `| col |` blocks inside `q_text`**
+   Do instead: Always render `q.q_text`, options, and explanations through `QuestionText` / `MathText` in `src/App.jsx` so tables, powers, and subscripts render cleanly.
+4. **[2026-12-08] Examgoal PNG diagrams/graphs often have black lines on transparent backgrounds**
+   Do instead: Wrap question and option `<img>` diagrams inside `bg-white` containers in `src/App.jsx` so graphs stay legible on dark `#121212` cards.
 
 ## Shell & Hosting Reliability
 1. **[2026-12-08] Supabase Storage bucket `quiz-db` stores persistent JSON state (`attempts.json`, `bookmarks.json`, `custom-questions.json`)**

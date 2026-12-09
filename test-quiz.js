@@ -52,6 +52,22 @@ function request(port, method, reqPath, body) {
     assert.strictEqual(chaptersRes.status, 200);
     assert.strictEqual(chaptersRes.body.chapters.length, 39);
     assert.deepStrictEqual(chaptersRes.body.chapters.filter(c => c.total_questions === 0), []);
+    assert.strictEqual(chaptersRes.body.chapters.find(c => c.id === 'c3').total_questions, 100);
+    assert.strictEqual(chaptersRes.body.chapters.find(c => c.id === 'c7').total_questions, 50);
+
+    // Verify bank formatting, answer diversity, and ordered A-D options
+    const bank = JSON.parse(fs.readFileSync(path.join(__dirname, 'jee-main-question-bank.json'), 'utf8')).questions;
+    const candela = bank.find(q => /candela is the luminous intensity/i.test(q.q_text));
+    assert.strictEqual(candela.subject, 'Physics');
+    const mcqLetters = new Set(bank.filter(q => q.options?.length && q.correct_ans).map(q => q.correct_ans));
+    assert.deepStrictEqual([...mcqLetters].sort(), ['A', 'B', 'C', 'D']);
+    const badBadges = bank.filter(q => Array.isArray(q.options) && q.options.length > 0 && q.options.map(o => o.badge).join(',') !== 'A,B,C,D');
+    assert.deepStrictEqual(badBadges, [], 'All MCQ options must be ordered A,B,C,D');
+    const brokenMatch = bank.filter(q => /Match\s+List/i.test(q.q_text) && !/\|\s*List\s*[-–]?\s*I\b/i.test(q.q_text) && !q.q_text.includes('omitted image') && !(Array.isArray(q.images) && q.images.length > 0));
+    assert.deepStrictEqual(brokenMatch, [], 'All Match List questions must be formatted as tables');
+    const stemImgCount = bank.filter(q => Array.isArray(q.images) && q.images.length > 0).length;
+    const optImgCount = bank.filter(q => Array.isArray(q.options) && q.options.some(o => o.image)).length;
+    assert(stemImgCount >= 200 && optImgCount >= 80, `Expected restored stem/option images, got ${stemImgCount}/${optImgCount}`);
 
     for (const ep of [
       '/api/quiz/daily?day=5',
@@ -82,17 +98,20 @@ function request(port, method, reqPath, body) {
       quiz_title: 'Self Check',
       time_spent_seconds: 12,
       question_times: { q1: 7, q2: 5 },
-      user_answers: { q1: 'A', q2: 'B', q3: '42' },
+      user_answers: { q1: 'A', q2: 'B', q3: '42', qnum: '5.0' },
       questions: [
-        { id: 'q1', subject: 'Chemistry', chapter: 'Solutions', q_text: 'Q1', options: [{ badge: 'A', text: '1' }], correct_ans: 'A' },
+        { id: 'q1', subject: 'Chemistry', chapter: 'Solutions', q_text: 'Q1', options: [{ badge: 'A', text: '1' }], correct_ans: 'A', images: ['https://example.com/a.png'] },
         { id: 'q2', subject: 'Physics', chapter: 'Current Electricity (No Potentiometer)', q_text: 'Q2', options: [{ badge: 'A', text: '1' }], correct_ans: 'C' },
-        { id: 'q3', subject: 'Chemistry', chapter: 'Thermodynamics & Thermochemistry', q_text: 'Q3', options: [], correct_ans: '' }
+        { id: 'q3', subject: 'Chemistry', chapter: 'Thermodynamics & Thermochemistry', q_text: 'Q3', options: [], correct_ans: '' },
+        { id: 'qnum', subject: 'Physics', chapter: 'Current Electricity (No Potentiometer)', q_text: 'Qnum', options: [], correct_ans: '5' }
       ]
     });
     assert.strictEqual(submitRes.status, 200);
-    assert.strictEqual(submitRes.body.result.score, 3);
+    assert.strictEqual(submitRes.body.result.score, 7);
     assert.strictEqual(submitRes.body.result.details[0].time_spent_seconds, 7);
+    assert.deepStrictEqual(submitRes.body.result.details[0].images, ['https://example.com/a.png']);
     assert.strictEqual(submitRes.body.result.details[2].status, 'ungraded');
+    assert.strictEqual(submitRes.body.result.details[3].status, 'correct');
 
     // Bookmark + error tag + mistake vault reattempt
     const realQ = (await request(port, 'GET', '/api/quiz/chapter?chapter_id=c1&test_num=1')).body.questions[0];
@@ -122,7 +141,7 @@ function request(port, method, reqPath, body) {
     const progressRes = await request(port, 'GET', '/api/progress');
     assert.strictEqual(progressRes.status, 200);
     assert.strictEqual(progressRes.body.matrix.find(m => m.id === 'c15').attempted, 1);
-    assert.strictEqual(progressRes.body.matrix.find(m => m.id === 'p4').attempted, 1);
+    assert.strictEqual(progressRes.body.matrix.find(m => m.id === 'p4').attempted, 2);
 
     // Admin custom question override persistence
     const addRes = await request(port, 'POST', '/api/admin/question', {

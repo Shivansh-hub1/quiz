@@ -195,8 +195,8 @@ const CHAPTER_CALENDAR = [
 ];
 
 const CHAPTER_ALIASES = {
-  'Periodic Table & Trends (General p-Block)': ['Periodic Table & Trends'],
-  'Coordination Compounds (High Weightage - 3 Qs)': ['Coordination Compounds', 'Coordination Compounds & Transition Metals'],
+  'Periodic Table & Trends (General p-Block)': ['Periodic Table & Trends', 'Coordination Compounds & Transition Metals'],
+  'Coordination Compounds (High Weightage - 3 Qs)': ['Coordination Compounds'],
   'd- and f-Block Elements': ['d- and f-Block'],
   'GOC (electronic effects, isomerism)': ['GOC (electronic effects)'],
   'Solutions & Colligative Properties': ['Solutions'],
@@ -221,9 +221,19 @@ function chapterMatches(q, ch) {
 function hasChoices(q) {
   const opts = q.options;
   const hasOpts = Array.isArray(opts)
-    ? opts.length > 0
+    ? opts.some(o => (o && ((o.text && String(o.text).trim()) || o.image)))
     : Boolean(opts && typeof opts === 'object' && Object.keys(opts).length > 0);
-  return hasOpts && Boolean(q.correct_ans && String(q.correct_ans).trim());
+  return hasOpts && Boolean(q.correct_ans && String(q.correct_ans).trim()) && !/omitted|relied on an omitted/i.test(q.q_text || '');
+}
+
+function answersMatch(userAns, correctAns) {
+  const u = String(userAns || '').trim();
+  const c = String(correctAns || '').trim();
+  if (!u || !c) return false;
+  if (u.toUpperCase() === c.toUpperCase()) return true;
+  const un = Number(u);
+  const cn = Number(c);
+  return !Number.isNaN(un) && !Number.isNaN(cn) && Math.abs(un - cn) < 1e-6;
 }
 
 function pickMixedQuestions(pool, limit) {
@@ -616,7 +626,10 @@ app.get('/api/quiz/mistakes', async (req, res) => {
   if (tag && tag !== 'All') {
     questions = questions.filter(q => (bookmarkMap[q.id]?.tag || '') === tag);
   }
-  questions = questions.slice(0, maxQ);
+  const subjOrder = { Chemistry: 1, Physics: 2, Maths: 3 };
+  questions = questions
+    .slice(0, maxQ)
+    .sort((a, b) => (subjOrder[a.subject] || 9) - (subjOrder[b.subject] || 9));
 
   res.json({
     success: true,
@@ -674,7 +687,7 @@ app.post('/api/submit-test', async (req, res) => {
     } else if (!correctAns.trim()) {
       status = 'ungraded';
       chapterBreakdown[ch].ungraded += 1;
-    } else if (String(userAns).trim().toUpperCase() === correctAns.trim().toUpperCase()) {
+    } else if (answersMatch(userAns, correctAns)) {
       status = 'correct';
       totalCorrect += 1;
       qScore = 4;
@@ -695,6 +708,7 @@ app.post('/api/submit-test', async (req, res) => {
     return {
       id: q.id,
       q_text: q.q_text,
+      images: q.images || [],
       options: q.options,
       correct_ans: q.correct_ans,
       user_ans: userAns,
@@ -705,6 +719,7 @@ app.post('/api/submit-test', async (req, res) => {
       chapter: ch,
       plan_chapter: CHAPTER_TO_PLAN[`${subj}::${ch}`] || CHAPTER_TO_PLAN[ch] || ch,
       time_spent_seconds: (question_times && question_times[q.id]) ? question_times[q.id] : 0,
+      url: q.url || '',
       paper_info: q.paper_info
     };
   });

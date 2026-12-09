@@ -7,6 +7,165 @@ import {
   HelpCircle, X, Sliders, ChevronLeft, Bookmark, Flame, Database
 } from 'lucide-react';
 
+const SUP_START = '\uE000';
+const SUB_START = '\uE001';
+const TOK_END = '\uE002';
+
+function encodeMathMarkup(text) {
+  let s = String(text || '');
+  if (!s) return '';
+
+  // 1. Dimensional blocks e.g. [ML-1T-2] or M L -1 T -2
+  s = s.replace(/\[([MLTAK][MLTAK0-9\s\-−]{2,})\]|\b(M\s*-?\d(?:\s+[LTAK]\s*-?\d)+)\b/g, (full) =>
+    full.replace(/([MLTAK])\s*(-?\d{1,2})/g, (_, sym, exp) => `${sym}${SUP_START}${exp}${TOK_END}`)
+  );
+
+  // 2. Scientific powers of 10: ×10-4, ×1023, =10-4, (10-9), 10-9 grams (leave ranges like 10-15 untouched)
+  s = s.replace(/([×*·⋅]\s*10)\s*(-?\d{1,2})(?![0-9.])/g, (_, p, exp) => `${p}${SUP_START}${exp}${TOK_END}`);
+  s = s.replace(/([=≈<>(\[~]\s*|\b(?:of|order)\s+)(10)\s*(-\d{1,2})(?![0-9.])/g,
+    (_, pre, p, exp) => `${pre}${p}${SUP_START}${exp}${TOK_END}`
+  );
+  s = s.replace(/\b(10)\s*(-\d{1,2})(?![0-9.])(?=\s*(?:×|grams?|kg|mg|cm|mm|nm|pm|Ao|µm|mol|Hz|Pa|eV|Ω|[gmLsMCJVAKNTW]\b))/g,
+    (_, p, exp) => `${p}${SUP_START}${exp}${TOK_END}`
+  );
+
+  // 3. Units with exponents (gmol-1, molL-1s-1, cm2, m/s2)
+  s = s.replace(/(gmol|kJmol|molL|mol|kJ|kg|mg|mL|ms|min|hr|cm|mm|nm|pm|atm|bar|Pa|Hz|rad|eV|(?<![A-Za-z])[gLsSmKAJVNCWΩ])-(1|2|3|4)(?![0-9])/g,
+    (_, u, exp) => `${u}${SUP_START}-${exp}${TOK_END}`
+  );
+  s = s.replace(/(\/\s*s)(2|3)(?!\d)|\b(cm|mm|km|dm)\s?(2|3)(?!\d)/g,
+    (_, a, ae, b, be) => a ? `${a}${SUP_START}${ae}${TOK_END}` : `${b}${SUP_START}${be}${TOK_END}`
+  );
+
+  // 4. Electron orbitals: [Ar]3d104s24p5, ns2np3, 1s22s22p6, d2sp3
+  s = s.replace(/(?:(?:\[[A-Za-z]{2}\])|\b)(?:[1-7n][spdf](?:1[0-4](?=[1-7][spdf]|[^0-9]|$)|[1-9]))+/g, (chunk) =>
+    chunk.replace(/([1-7n])([spdf])(1[0-4](?=[1-7][spdf]|[^0-9]|$)|[1-9])/g, (full, n, orb, occ) => {
+      const max = { s: 2, p: 6, d: 10, f: 14 }[orb];
+      const num = Number(occ);
+      return num >= 1 && num <= max ? `${n}${orb}${SUP_START}${occ}${TOK_END}` : full;
+    })
+  );
+  s = s.replace(/\bd(\d)sp([1-3])\b/g, (_, a, b) => `d${SUP_START}${a}${TOK_END}sp${SUP_START}${b}${TOK_END}`);
+
+  // 5. Trig & log powers: sin2x, cos2θ
+  s = s.replace(/\b(sin|cos|tan|sec|csc|cosec|cot|log)(2|3)(?=[^0-9]|$)/g, (_, fn, exp) => `${fn}${SUP_START}${exp}${TOK_END}`);
+
+  // 6. Common subscripts: ×NA, pKa, Ksp, t1/2
+  s = s.replace(/([×\s\(]N)A\b/g, (_, p) => `${p}${SUB_START}A${TOK_END}`);
+  s = s.replace(/\b(pK|K)(a|b|w|sp|eq)\b/g, (_, k, sub) => `${k}${SUB_START}${sub}${TOK_END}`);
+  s = s.replace(/\b(t)\s*(1\/2)\b/g, (_, t, sub) => `${t}${SUB_START}${sub}${TOK_END}`);
+
+  // 7. Chemical formulas & ionic charges (preserving covalent bond hyphens like CH3-CH2-OH)
+  const chemFormulaRx = /(?:\b\d*)?(?:\((?:[A-Z][a-z]?\d*)+\)\d+|\[(?:[A-Z][a-z]?\d*|\([A-Z][a-z]?\d*\)\d*)+\](?:[2-6]?[+-](?![A-Za-z0-9(\[]))?|(?:(?:He|Li|Be|Ne|Na|Mg|Al|Si|Cl|Ar|Ca|Sc|Ti|Cr|Mn|Fe|Co|Ni|Cu|Zn|Ga|Ge|As|Se|Br|Kr|Rb|Sr|Zr|Nb|Mo|Ag|Cd|In|Sn|Sb|Te|Xe|Cs|Ba|Pt|Au|Hg|Pb|Bi|[BCFHIKNOPSU])\d*){2,}(?:[2-6]?[+-](?![A-Za-z0-9(\[]))?|\b(?:H2|N2|O2|F2|Cl2|Br2|I2|O3|P4|S8|Li2\+|He\+|Be3\+|Fe[23]\+|Al3\+|Mg2\+|Cr3\+|Mn2\+|Cu2\+|Zn2\+|Na\+|K\+|H\+|Ag\+)(?![A-Za-z0-9]))/g;
+  s = s.replace(chemFormulaRx, (tok) => {
+    if (!/\d|[+-]$/.test(tok) || /^No\d|^In\d|^As\d|^At\d|^Is\d/i.test(tok)) return tok;
+    let out = tok.replace(/([A-Za-z\)])(\d+)(?![+-])/g, (_, pre, d) => `${pre}${SUB_START}${d}${TOK_END}`);
+    out = out.replace(/([2-6]?[+-])$/, (chg) => `${SUP_START}${chg}${TOK_END}`);
+    return out;
+  });
+
+  // 8. Clear polynomial variable exponents (e.g. 2x2-23x-10=0) and parenthesized algebraic powers like (x-1)2
+  s = s.replace(/(?:\b(\d+[xyz])([2-4])(?=[+\-=)\s]|$)|(?<![A-Za-z0-9/])([xyz])(2|3)(?=[+\-]\s*\d*[xyz]\b))/g,
+    (_, aBase, aExp, bBase, bExp) => aBase ? `${aBase}${SUP_START}${aExp}${TOK_END}` : `${bBase}${SUP_START}${bExp}${TOK_END}`
+  );
+  s = s.replace(/\)(\d{1,2})\b/g, (_, exp) => `)${SUP_START}${exp}${TOK_END}`);
+
+  return s;
+}
+
+const MathText = ({ text }) => {
+  const encoded = encodeMathMarkup(text);
+  const parts = encoded.split(/(\uE000[^\uE002]+\uE002|\uE001[^\uE002]+\uE002)/g);
+  return (
+    <>
+      {parts.map((part, idx) => {
+        if (part.startsWith(SUP_START) && part.endsWith(TOK_END)) {
+          return <sup key={idx} className="text-[0.74em] leading-none font-semibold ml-0.5">{part.slice(1, -1)}</sup>;
+        }
+        if (part.startsWith(SUB_START) && part.endsWith(TOK_END)) {
+          return <sub key={idx} className="text-[0.74em] leading-none ml-0.5">{part.slice(1, -1)}</sub>;
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
+      })}
+    </>
+  );
+};
+
+const QuestionImages = ({ images }) => {
+  if (!Array.isArray(images) || images.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-3 my-3">
+      {images.map((src, idx) => (
+        <div key={idx} className="bg-white p-2.5 rounded-lg border border-zinc-700 inline-block max-w-full shadow-sm">
+          <img src={src} alt={`Question diagram ${idx + 1}`} className="max-h-64 max-w-full object-contain mx-auto" />
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const QuestionText = ({ text, className = '' }) => {
+  const lines = String(text || '').split('\n');
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].trim().startsWith('|')) {
+      const tbl = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        tbl.push(lines[i].trim());
+        i++;
+      }
+      const rows = tbl
+        .map(row => row.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim()))
+        .filter(cells => !cells.every(c => /^-{2,}$/.test(c)));
+      if (rows.length >= 2) {
+        blocks.push({ type: 'table', header: rows[0], body: rows.slice(1) });
+        continue;
+      }
+      blocks.push({ type: 'text', value: tbl.join('\n') });
+    } else {
+      const txt = [];
+      while (i < lines.length && !lines[i].trim().startsWith('|')) {
+        txt.push(lines[i]);
+        i++;
+      }
+      const joined = txt.join('\n').trim();
+      if (joined) blocks.push({ type: 'text', value: joined });
+    }
+  }
+
+  return (
+    <div className={`space-y-3 ${className}`}>
+      {blocks.map((b, bi) =>
+        b.type === 'table' ? (
+          <div key={bi} className="overflow-x-auto rounded-lg border border-zinc-800 bg-[#121212]">
+            <table className="w-full text-left text-xs font-mono border-collapse">
+              <thead className="bg-zinc-900 text-emerald-400 border-b border-zinc-800">
+                <tr>
+                  {b.header.map((h, hi) => (
+                    <th key={hi} className="py-2 px-3 font-semibold border-r last:border-r-0 border-zinc-800"><MathText text={h} /></th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/80 text-zinc-200">
+                {b.body.map((r, ri) => (
+                  <tr key={ri} className="hover:bg-zinc-900/40">
+                    {r.map((cell, ci) => (
+                      <td key={ci} className="py-2 px-3 border-r last:border-r-0 border-zinc-800 align-top"><MathText text={cell} /></td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div key={bi} className="whitespace-pre-line break-words"><MathText text={b.value} /></div>
+        )
+      )}
+    </div>
+  );
+};
+
 const ATTEMPTS_KEY = 'ff_jee_attempts_v1';
 const ERROR_TAGS = [
   { code: 'K', label: 'Knowledge', activeCls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
@@ -15,21 +174,58 @@ const ERROR_TAGS = [
   { code: 'T', label: 'Time Trap', activeCls: 'bg-purple-500/20 text-purple-300 border-purple-500/40' }
 ];
 
-// Handles both bank arrays ([{ badge, text }]) and Admin objects ({ A, B, C, D }).
+// Handles both bank arrays ([{ badge, text, image }]) and Admin objects ({ A, B, C, D }).
 const normalizeOptions = (options) => {
   if (Array.isArray(options)) {
     return options
       .map((opt, idx) =>
         typeof opt === 'string'
-          ? [String.fromCharCode(65 + idx), opt]
-          : [opt?.badge || String.fromCharCode(65 + idx), opt?.text ?? '']
+          ? { key: String.fromCharCode(65 + idx), text: opt, image: '' }
+          : { key: opt?.badge || String.fromCharCode(65 + idx), text: opt?.text ?? '', image: opt?.image || '' }
       )
-      .filter(([, text]) => text !== '');
+      .filter((o) => o.text !== '' || Boolean(o.image));
   }
   if (options && typeof options === 'object') {
-    return Object.entries(options).map(([k, v]) => [k, typeof v === 'object' ? (v?.text ?? '') : String(v ?? '')]);
+    return Object.entries(options).map(([k, v]) => ({
+      key: k,
+      text: typeof v === 'object' ? (v?.text ?? '') : String(v ?? ''),
+      image: typeof v === 'object' ? (v?.image ?? '') : ''
+    }));
   }
   return [];
+};
+
+const OptionImagesPreview = ({ options, correctAns, userAns }) => {
+  const opts = normalizeOptions(options);
+  if (!opts.some(o => o.image)) return null;
+  const corr = String(correctAns || '').trim().toUpperCase();
+  const usr = String(userAns || '').trim().toUpperCase();
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 my-2">
+      {opts.map(opt => {
+        const isCorrect = corr === opt.key;
+        const isUser = usr === opt.key;
+        const cls = isCorrect
+          ? 'border-emerald-500/40 bg-emerald-500/10'
+          : isUser
+            ? 'border-rose-500/40 bg-rose-500/10'
+            : 'border-zinc-800 bg-[#18181b]';
+        return (
+          <div key={opt.key} className={`p-2 rounded-lg border text-xs flex items-start gap-2 ${cls}`}>
+            <span className="font-mono font-bold text-zinc-300 shrink-0">{opt.key}.</span>
+            <div className="flex-1 space-y-1.5 min-w-0">
+              {opt.text && <div className="text-zinc-300 break-words"><MathText text={opt.text} /></div>}
+              {opt.image && (
+                <div className="bg-white p-1.5 rounded border border-zinc-700 inline-block max-w-full">
+                  <img src={opt.image} alt={`Option ${opt.key}`} className="max-h-36 max-w-full object-contain" />
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 };
 
 const readLocalAttempts = () => {
@@ -240,7 +436,7 @@ export default function App() {
         const letter = keyMap[e.key.toLowerCase()];
         if (!letter) return;
         const opts = normalizeOptions(q.options);
-        if (opts.some(([k]) => k === letter) || (opts.length === 0 && ['A', 'B', 'C', 'D'].includes((q.correct_ans || '').toUpperCase()))) {
+        if (opts.some((o) => o.key === letter) || (opts.length === 0 && ['A', 'B', 'C', 'D'].includes((q.correct_ans || '').toUpperCase()))) {
           selectOption(q.id, letter);
         }
       }
@@ -637,7 +833,7 @@ export default function App() {
   };
 
   const openEditQuestionModal = (q) => {
-    const optMap = Object.fromEntries(normalizeOptions(q.options));
+    const optMap = Object.fromEntries(normalizeOptions(q.options).map(o => [o.key, o.text]));
     setEditingQuestion(q);
     setQFormData({
       id: q.id,
@@ -1337,9 +1533,9 @@ export default function App() {
                               </div>
                             </div>
 
-                            <div className="text-xs sm:text-sm text-zinc-200 leading-relaxed whitespace-pre-line break-words">
-                              {q.q_text}
-                            </div>
+                            <QuestionText text={q.q_text} className="text-xs sm:text-sm text-zinc-200 leading-relaxed" />
+                            <QuestionImages images={q.images} />
+                            <OptionImagesPreview options={q.options} correctAns={expanded ? q.correct_ans : ''} />
 
                             <div className="flex flex-wrap items-center gap-2">
                               <input
@@ -1363,7 +1559,7 @@ export default function App() {
                             {expanded && (
                               <div className="bg-[#121212] border border-zinc-800 rounded-lg p-3 text-xs space-y-2">
                                 <div className="font-mono text-emerald-400">Correct Answer: {q.correct_ans || 'See Solution'}</div>
-                                {q.explanation && <div className="text-zinc-300 leading-relaxed break-words">{q.explanation}</div>}
+                                {q.explanation && <div className="text-zinc-300 leading-relaxed whitespace-pre-line break-words"><MathText text={q.explanation} /></div>}
                               </div>
                             )}
                           </div>
@@ -1964,14 +2160,13 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="text-zinc-200 text-xs sm:text-sm leading-relaxed mb-6 font-medium whitespace-pre-line break-words">
-                        {q.q_text}
-                      </div>
+                      <QuestionText text={q.q_text} className="text-zinc-200 text-xs sm:text-sm leading-relaxed mb-4 font-medium" />
+                      <QuestionImages images={q.images} />
 
                       {/* Options */}
-                      <div className="space-y-2.5 w-full">
+                      <div className="space-y-2.5 w-full mt-2">
                         {optionEntries.length > 0 ? (
-                          optionEntries.map(([key, optText]) => {
+                          optionEntries.map(({ key, text: optText, image: optImg }) => {
                             const isSelected = userAns === key;
 
                             return (
@@ -1989,7 +2184,16 @@ export default function App() {
                                 }`}>
                                   {key}
                                 </span>
-                                <span className="text-xs leading-snug break-words mt-0.5">{optText}</span>
+                                <div className="flex-1 min-w-0 space-y-2">
+                                  {optImg && (
+                                    <div className="bg-white p-2 rounded-md border border-zinc-700 inline-block max-w-full">
+                                      <img src={optImg} alt={`Option ${key}`} className="max-h-40 max-w-full object-contain" />
+                                    </div>
+                                  )}
+                                  {optText && (
+                                    <div className="text-xs leading-snug break-words mt-0.5"><MathText text={optText} /></div>
+                                  )}
+                                </div>
                               </button>
                             );
                           })
@@ -2126,29 +2330,45 @@ export default function App() {
                   <div className="text-[11px] font-mono text-zinc-400 mb-2 font-semibold">
                     Questions ({activeSubjectTab})
                   </div>
-                  <div className="grid grid-cols-5 gap-1.5 max-h-72 overflow-y-auto pr-1">
-                    {currentQuiz.questions.map((q, idx) => {
-                      const st = questionStatus[q.id] || 'not_visited';
-                      const isCurrent = idx === currentQIndex;
+                  <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                    {['Chemistry', 'Physics', 'Maths']
+                      .map(subj => ({
+                        subj,
+                        items: currentQuiz.questions.map((q, idx) => ({ q, idx })).filter(x => x.q.subject === subj)
+                      }))
+                      .filter(g => g.items.length > 0)
+                      .map(group => (
+                        <div key={group.subj} className="space-y-1.5">
+                          <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 flex justify-between">
+                            <span>{group.subj}</span>
+                            <span>Q{group.items[0].idx + 1}–{group.items[group.items.length - 1].idx + 1}</span>
+                          </div>
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {group.items.map(({ q, idx }) => {
+                              const st = questionStatus[q.id] || 'not_visited';
+                              const isCurrent = idx === currentQIndex;
 
-                      let bgStyle = 'bg-zinc-800 text-zinc-400 border-zinc-700/60 rounded-sm';
-                      if (st === 'answered') bgStyle = 'bg-emerald-600 text-white border-emerald-500 rounded-sm font-bold';
-                      else if (st === 'not_answered') bgStyle = 'bg-rose-600 text-white border-rose-500 rounded-sm font-bold';
-                      else if (st === 'review') bgStyle = 'bg-purple-600 text-white border-purple-500 rounded-full font-bold';
-                      else if (st === 'ans_review') bgStyle = 'bg-sky-600 text-white border-sky-500 rounded-full font-bold';
+                              let bgStyle = 'bg-zinc-800 text-zinc-400 border-zinc-700/60 rounded-sm';
+                              if (st === 'answered') bgStyle = 'bg-emerald-600 text-white border-emerald-500 rounded-sm font-bold';
+                              else if (st === 'not_answered') bgStyle = 'bg-rose-600 text-white border-rose-500 rounded-sm font-bold';
+                              else if (st === 'review') bgStyle = 'bg-purple-600 text-white border-purple-500 rounded-full font-bold';
+                              else if (st === 'ans_review') bgStyle = 'bg-sky-600 text-white border-sky-500 rounded-full font-bold';
 
-                      return (
-                        <button
-                          key={q.id}
-                          onClick={() => navigateToQ(idx)}
-                          className={`h-8 font-mono text-xs border transition flex items-center justify-center ${bgStyle} ${
-                            isCurrent ? 'ring-2 ring-emerald-400 ring-offset-1 ring-offset-[#18181b]' : ''
-                          }`}
-                        >
-                          {idx + 1}
-                        </button>
-                      );
-                    })}
+                              return (
+                                <button
+                                  key={q.id}
+                                  onClick={() => navigateToQ(idx)}
+                                  className={`h-8 font-mono text-xs border transition flex items-center justify-center ${bgStyle} ${
+                                    isCurrent ? 'ring-2 ring-emerald-400 ring-offset-1 ring-offset-[#18181b]' : ''
+                                  }`}
+                                >
+                                  {idx + 1}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                   </div>
                 </div>
               </div>
@@ -2180,12 +2400,18 @@ export default function App() {
                       <span className="text-emerald-400 font-bold">Q{idx + 1}. ({q.subject})</span>
                       <span>{q.chapter}</span>
                     </div>
-                    <div className="text-xs text-zinc-200 font-medium leading-relaxed">{q.q_text}</div>
+                    <QuestionText text={q.q_text} className="text-xs text-zinc-200 font-medium leading-relaxed" />
+                    <QuestionImages images={q.images} />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-400 font-mono pt-2">
                       {normalizeOptions(q.options).length > 0 ? (
-                        normalizeOptions(q.options).map(([k, val]) => (
-                          <div key={k} className="bg-[#18181b] p-2 rounded border border-zinc-800 break-words">
-                            <strong>({k})</strong> {val}
+                        normalizeOptions(q.options).map(({ key: k, text: val, image: optImg }) => (
+                          <div key={k} className="bg-[#18181b] p-2 rounded border border-zinc-800 break-words space-y-1.5">
+                            <div><strong>({k})</strong> {val ? <MathText text={val} /> : null}</div>
+                            {optImg && (
+                              <div className="bg-white p-1.5 rounded border border-zinc-700 inline-block max-w-full">
+                                <img src={optImg} alt={`Option ${k}`} className="max-h-28 max-w-full object-contain" />
+                              </div>
+                            )}
                           </div>
                         ))
                       ) : (
@@ -2563,9 +2789,9 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="text-zinc-200 text-xs sm:text-sm font-medium leading-relaxed whitespace-pre-line break-words">
-                          {q.q_text}
-                        </div>
+                        <QuestionText text={q.q_text} className="text-zinc-200 text-xs sm:text-sm font-medium leading-relaxed" />
+                        <QuestionImages images={q.images} />
+                        <OptionImagesPreview options={q.options} correctAns={q.correct_ans} userAns={q.user_ans} />
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
                           <div className={`p-2 rounded border ${
@@ -2582,8 +2808,16 @@ export default function App() {
 
                         {q.explanation && (
                           <div className="bg-[#18181b] p-3 rounded-lg border border-zinc-800 text-xs text-zinc-300 space-y-1">
-                            <strong className="text-emerald-400 block font-mono">Solution:</strong>
-                            <div className="leading-relaxed font-sans text-zinc-300 break-words">{q.explanation}</div>
+                            <div className="flex items-center justify-between">
+                              <strong className="text-emerald-400 block font-mono">Solution:</strong>
+                              {q.url && (
+                                <a href={q.url} target="_blank" rel="noreferrer" className="text-[10px] font-mono text-sky-400 hover:underline flex items-center gap-1">
+                                  <span>Source</span>
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                </a>
+                              )}
+                            </div>
+                            <div className="leading-relaxed font-sans text-zinc-300 whitespace-pre-line break-words"><MathText text={q.explanation} /></div>
                           </div>
                         )}
                       </div>
