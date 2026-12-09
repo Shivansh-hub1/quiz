@@ -1,6 +1,6 @@
 const SHELL_CACHE = 'focusflow-shell-v2';
 const IMG_CACHE = 'focusflow-images-v1';
-const PRECACHE_ASSETS = ["/","/index.html","/manifest.webmanifest","/icon.svg","/offline-bank.json","/jee-2027-plan-review.html","/assets/index-BoeMKXWd.css","/assets/index-hRql3as2.js"];
+const PRECACHE_ASSETS = ["/","/index.html","/manifest.webmanifest","/icon.svg","/offline-bank.json","/jee-2027-plan-review.html","/assets/index-ByYY7Rcm.css","/assets/index-CDiPOJJq.js"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -6,6 +6,7 @@ node_modules/
 custom-questions.json
 user-bookmarks.json
 app-config.json
+users/
 android-app/.gradle/
 android-app/build/
 android-app/app/build/

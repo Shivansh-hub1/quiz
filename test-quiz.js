@@ -1,4 +1,5 @@
 const assert = require('assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -7,6 +8,14 @@ const path = require('path');
 // Isolate unit test writes from live Supabase bucket unless explicitly enabled
 process.env.DISABLE_REMOTE_DB = '1';
 const app = require('./server');
+
+function signEs256Jwt(payload, privateKeyPem, kid) {
+  const header = { alg: 'ES256', typ: 'JWT', kid };
+  const h64 = Buffer.from(JSON.stringify(header)).toString('base64url');
+  const p64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.sign('sha256', Buffer.from(`${h64}.${p64}`), { key: privateKeyPem, dsaEncoding: 'ieee-p1363' });
+  return `${h64}.${p64}.${sig.toString('base64url')}`;
+}
 
 function request(port, method, reqPath, body, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
@@ -282,6 +291,136 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
     assert(fs.existsSync(tmpFile), 'Vercel mode should write to os.tmpdir()');
     fs.unlinkSync(tmpFile);
     delete process.env.VERCEL;
+
+    // Real ES256 JWKS auth + per-user data isolation + bulk account sync test
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const jwkPub = { ...publicKey.export({ format: 'jwk' }), kid: 'test-es256-1', alg: 'ES256', use: 'sig' };
+    const privPem = privateKey.export({ format: 'pem', type: 'pkcs8' });
+    const usersDb = new Map();
+    const mockSb = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', c => { body += c; });
+      req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url.startsWith('/auth/v1/.well-known/jwks.json')) {
+          return res.end(JSON.stringify({ keys: [jwkPub] }));
+        }
+        if (req.url.startsWith('/auth/v1/admin/users') && req.method === 'POST') {
+          const parsed = JSON.parse(body || '{}');
+          if (usersDb.has(parsed.email)) {
+            res.statusCode = 422;
+            return res.end(JSON.stringify({ msg: 'User already registered' }));
+          }
+          const u = { id: 'usr_' + (usersDb.size + 1) + '_abcd', email: parsed.email, password: parsed.password, user_metadata: parsed.user_metadata || {} };
+          usersDb.set(parsed.email, u);
+          return res.end(JSON.stringify(u));
+        }
+        if (req.url.startsWith('/auth/v1/token') && req.method === 'POST') {
+          const parsed = JSON.parse(body || '{}');
+          const grant = new URL('http://x' + req.url).searchParams.get('grant_type');
+          let u = null;
+          if (grant === 'password') {
+            const cand = usersDb.get(parsed.email);
+            if (cand && cand.password === parsed.password) u = cand;
+          } else if (grant === 'refresh_token') {
+            u = Array.from(usersDb.values()).find(x => ('ref_' + x.id) === parsed.refresh_token) || null;
+          }
+          if (!u) {
+            res.statusCode = 400;
+            return res.end(JSON.stringify({ error_description: 'Invalid login credentials' }));
+          }
+          const nowSec = Math.floor(Date.now() / 1000);
+          const token = signEs256Jwt({ sub: u.id, email: u.email, user_metadata: u.user_metadata, exp: nowSec + 3600 }, privPem, 'test-es256-1');
+          return res.end(JSON.stringify({ access_token: token, refresh_token: 'ref_' + u.id, expires_in: 3600, user: u }));
+        }
+        res.statusCode = 404;
+        res.end('{}');
+      });
+    });
+    await new Promise(resolve => mockSb.listen(0, '127.0.0.1', resolve));
+    const sbPort = mockSb.address().port;
+    const prevEnv = {
+      SUPABASE_URL: process.env.SUPABASE_URL,
+      SUPABASE_JWKS_URL: process.env.SUPABASE_JWKS_URL,
+      SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+      SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY
+    };
+    process.env.SUPABASE_URL = `http://127.0.0.1:${sbPort}`;
+    process.env.SUPABASE_JWKS_URL = `http://127.0.0.1:${sbPort}/auth/v1/.well-known/jwks.json`;
+    process.env.SUPABASE_SECRET_KEY = 'test-secret';
+    process.env.SUPABASE_PUBLISHABLE_KEY = 'test-pub';
+
+    try {
+      const suA = await request(port, 'POST', '/api/auth/signup', { email: 'alice@jee.in', password: 'secret123', name: 'Alice' });
+      assert.strictEqual(suA.status, 200);
+      assert.strictEqual(suA.body.user.name, 'Alice');
+      const tokenA = suA.body.session.access_token;
+
+      const dupA = await request(port, 'POST', '/api/auth/signup', { email: 'alice@jee.in', password: 'secret123' });
+      assert.strictEqual(dupA.status, 409);
+
+      const meA = await request(port, 'GET', '/api/auth/me', null, { Authorization: `Bearer ${tokenA}` });
+      assert.strictEqual(meA.status, 200);
+      assert.strictEqual(meA.body.user.email, 'alice@jee.in');
+
+      const badMe = await request(port, 'GET', '/api/auth/me', null, { Authorization: 'Bearer invalid.jwt.token' });
+      assert.strictEqual(badMe.status, 401);
+
+      const suB = await request(port, 'POST', '/api/auth/signup', { email: 'bob@jee.in', password: 'secret123', name: 'Bob' });
+      assert.strictEqual(suB.status, 200);
+      const tokenB = suB.body.session.access_token;
+
+      // Save Alice's test & bookmark isolated from Bob and Guest
+      const subA = await request(port, 'POST', '/api/submit-test', {
+        client_attempt_id: 'alice_att_1',
+        quiz_title: 'Alice Test',
+        time_spent_seconds: 10,
+        user_answers: { qa: 'A' },
+        questions: [{ id: 'qa', subject: 'Chemistry', chapter: 'Solutions', q_text: 'QA', options: [{ badge: 'A', text: '1' }], correct_ans: 'A' }]
+      }, { Authorization: `Bearer ${tokenA}` });
+      assert.strictEqual(subA.status, 200);
+
+      const anA = await request(port, 'GET', '/api/analytics', null, { Authorization: `Bearer ${tokenA}` });
+      const anB = await request(port, 'GET', '/api/analytics', null, { Authorization: `Bearer ${tokenB}` });
+      assert.strictEqual(anA.body.stats.total_tests_taken, 1);
+      assert.strictEqual(anB.body.stats.total_tests_taken, 0, 'Bob must not see Alice attempts');
+
+      // Bulk sync under Bob with dedupe & guest claim cleanup
+      await request(port, 'POST', '/api/submit-test', {
+        client_attempt_id: 'guest_mig_1',
+        quiz_title: 'Guest Mig',
+        time_spent_seconds: 1,
+        user_answers: {},
+        questions: [{ id: 'qg', subject: 'Maths', chapter: 'Statistics', q_text: 'QG', options: [], correct_ans: 'A' }]
+      });
+      const bulkB = await request(port, 'POST', '/api/auth/sync-bulk', {
+        attempts: [
+          { id: 'bob_att_1', date: '2026-12-09T10:00:00Z', quiz_title: 'Bob Offline 1', total_questions: 1, correct_count: 1, wrong_count: 0, score: 4, max_marks: 4, details: [] },
+          { id: 'bob_att_1', date: '2026-12-09T10:00:00Z', quiz_title: 'Bob Offline 1', total_questions: 1, correct_count: 1, wrong_count: 0, score: 4, max_marks: 4, details: [] }
+        ],
+        bookmarks: { qb1: { q_id: 'qb1', bookmarked: true, tag: 'S', note: 'Check units', updated_at: '2026-12-09T10:05:00Z' } },
+        merged_guest_attempt_ids: ['guest_mig_1'],
+        merged_guest_bookmark_ids: []
+      }, { Authorization: `Bearer ${tokenB}` });
+      assert.strictEqual(bulkB.status, 200);
+      assert.strictEqual(bulkB.body.synced_attempts, 1);
+      const guestAfterClaim = await request(port, 'GET', '/api/analytics');
+      assert.strictEqual(guestAfterClaim.body.recent_attempts.some(a => a.id === 'guest_mig_1'), false, 'Claimed guest attempt removed from guest store');
+
+      const anBAfter = await request(port, 'GET', '/api/analytics', null, { Authorization: `Bearer ${tokenB}` });
+      assert.strictEqual(anBAfter.body.stats.total_tests_taken, 1);
+
+      const refB = await request(port, 'POST', '/api/auth/refresh', { refresh_token: suB.body.session.refresh_token });
+      assert.strictEqual(refB.status, 200);
+      assert(refB.body.session.access_token);
+    } finally {
+      Object.entries(prevEnv).forEach(([k, v]) => {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      });
+      mockSb.close();
+      fs.rmSync(path.join(__dirname, 'users'), { recursive: true, force: true });
+    }
 
     console.log('ALL API & DATA ASSERTIONS PASSED');
   } finally {

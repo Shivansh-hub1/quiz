@@ -5,11 +5,15 @@ import {
   Target, Zap, ExternalLink, Search, ShieldAlert, ArrowRight,
   Layers, Check, RefreshCw, Plus, Trash2, Edit3, FileText, User,
   HelpCircle, X, Sliders, ChevronLeft, Bookmark, Flame, Database,
-  Lock, Smartphone, Bell, WifiOff
+  Lock, Smartphone, Bell, WifiOff, LogOut
 } from 'lucide-react';
 import {
   offlineEngine,
   loadOfflineBank,
+  getAuthSession,
+  saveAuthSession,
+  clearAuthSession,
+  getGuestDataSummary,
   getCachedAttempts,
   saveCachedAttempt,
   cacheBookmarkMap,
@@ -17,8 +21,10 @@ import {
   cacheConfigEnvelope,
   getPendingSyncCount,
   flushPendingSync,
+  syncAccountBulk,
   clearOfflineAttemptsCache,
-  fetchWithTimeout
+  fetchWithTimeout,
+  authFetchWithTimeout
 } from './offlineStore';
 
 const SUP_START = '\uE000';
@@ -364,7 +370,15 @@ export default function App() {
   const [progressFilter, setProgressFilter] = useState('All');
   const [progressSearch, setProgressSearch] = useState('');
 
-  // Offline & Sync state
+  // Offline, Account & Sync state
+  const [authUser, setAuthUser] = useState(() => getAuthSession()?.user || null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState('login');
+  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
+  const [mergeGuestOnLogin, setMergeGuestOnLogin] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
   const [offlineBankCount, setOfflineBankCount] = useState(null);
   const [pendingSyncCount, setPendingSyncCount] = useState(() => getPendingSyncCount());
@@ -405,12 +419,86 @@ export default function App() {
 
   const syncQueuedUpdates = async () => {
     const res = await flushPendingSync();
+    if (getAuthSession() && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      try { await syncAccountBulk({ mergeGuest: false }); } catch {}
+    }
     setPendingSyncCount(getPendingSyncCount());
-    if (res.synced > 0) {
+    if (res.synced > 0 || getAuthSession()) {
       fetchAnalytics();
       fetchProgress();
       fetchBookmarks();
     }
+  };
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setSyncMessage('');
+    setAuthBusy(true);
+    try {
+      const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      const body = authMode === 'signup'
+        ? { name: authForm.name, email: authForm.email, password: authForm.password }
+        : { email: authForm.email, password: authForm.password };
+      const res = await fetchWithTimeout(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }, 10000);
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setAuthError(data.error || 'Authentication failed');
+        return;
+      }
+      if (data.confirmation_required) {
+        setSyncMessage(data.message || 'Check email to confirm, then sign in.');
+        setAuthMode('login');
+        return;
+      }
+      saveAuthSession(data);
+      setAuthUser(data.user);
+      setAuthForm({ name: '', email: '', password: '' });
+      const guestSummary = getGuestDataSummary();
+      const shouldMerge = mergeGuestOnLogin && (guestSummary.attemptsCount > 0 || guestSummary.bookmarksCount > 0);
+      await syncAccountBulk({ mergeGuest: shouldMerge });
+      setPendingSyncCount(getPendingSyncCount());
+      await Promise.all([fetchAnalytics(), fetchProgress(), fetchBookmarks()]);
+      setShowAuthModal(false);
+    } catch (err) {
+      setAuthError(err?.message || 'Unable to connect to authentication server');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleManualAccountSync = async () => {
+    if (!getAuthSession()) return;
+    setAuthBusy(true);
+    setSyncMessage('');
+    setAuthError('');
+    try {
+      await flushPendingSync();
+      const synced = await syncAccountBulk({ mergeGuest: false });
+      setPendingSyncCount(getPendingSyncCount());
+      await Promise.all([fetchAnalytics(), fetchProgress(), fetchBookmarks()]);
+      setSyncMessage(`Synced ${synced?.synced_attempts ?? 0} attempt(s) with cloud account.`);
+    } catch (err) {
+      setAuthError(err?.message || 'Cloud sync failed');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = () => {
+    clearAuthSession();
+    setAuthUser(null);
+    setAuthError('');
+    setSyncMessage('');
+    setShowAuthModal(false);
+    setPendingSyncCount(getPendingSyncCount());
+    fetchAnalytics();
+    fetchProgress();
+    fetchBookmarks();
   };
 
   useEffect(() => {
@@ -531,11 +619,12 @@ export default function App() {
   const fetchAnalytics = async () => {
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-      const res = await fetchWithTimeout('/api/analytics');
+      const res = await authFetchWithTimeout('/api/analytics');
+      if (res.status === 401 && !getAuthSession()) setAuthUser(null);
       const data = await res.json();
       if (res.ok && data.success) {
         setIsOffline(false);
-        (data.recent_attempts || []).forEach(saveCachedAttempt);
+        (data.recent_attempts || []).forEach((a) => saveCachedAttempt(a));
         setAnalyticsData(mergeAnalyticsData(data));
         return;
       }
@@ -548,7 +637,7 @@ export default function App() {
   const fetchProgress = async () => {
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-      const res = await fetchWithTimeout('/api/progress');
+      const res = await authFetchWithTimeout('/api/progress');
       const data = await res.json();
       if (res.ok && data.success) {
         setIsOffline(false);
@@ -564,7 +653,7 @@ export default function App() {
   const fetchBookmarks = async () => {
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-      const res = await fetchWithTimeout('/api/bookmarks');
+      const res = await authFetchWithTimeout('/api/bookmarks');
       const data = await res.json();
       if (res.ok && data.success) {
         setIsOffline(false);
@@ -591,7 +680,7 @@ export default function App() {
     setBookmarkMap(curr => ({ ...curr, [qId]: optimistic }));
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-      const res = await fetchWithTimeout('/api/bookmarks', {
+      const res = await authFetchWithTimeout('/api/bookmarks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question_id: qId, ...patch })
@@ -613,9 +702,11 @@ export default function App() {
   };
 
   const adminFetch = async (url, options = {}) => {
+    const sess = getAuthSession();
     const headers = {
       ...(options.headers || {}),
-      ...(adminPin ? { 'x-admin-pin': adminPin } : {})
+      ...(adminPin ? { 'x-admin-pin': adminPin } : {}),
+      ...(sess?.access_token ? { Authorization: `Bearer ${sess.access_token}` } : {})
     };
     const res = await fetch(url, { ...options, headers });
     if (res.status === 401) {
@@ -783,7 +874,7 @@ export default function App() {
         else alert(off?.error || errorLabel);
         return;
       }
-      const res = await fetchWithTimeout(url);
+      const res = await authFetchWithTimeout(url);
       const data = await res.json();
       if (res.ok && data.success) {
         setIsOffline(false);
@@ -976,7 +1067,7 @@ export default function App() {
     };
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-      const res = await fetchWithTimeout('/api/submit-test', {
+      const res = await authFetchWithTimeout('/api/submit-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1147,7 +1238,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <span className="font-bold text-sm tracking-tight text-zinc-100">FocusFlow JEE 2027</span>
                 <span className="text-[10px] font-mono bg-zinc-800 text-zinc-400 border border-zinc-700/60 px-2 py-0.5 rounded">
-                  SHIVANSH | OBC-NCL
+                  {authUser ? authUser.name : 'Guest'}
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">JEE Main January Session 1 Revision Engine</p>
@@ -1279,6 +1370,21 @@ export default function App() {
                 <span>App Settings</span>
               </button>
             )}
+            <button
+              onClick={() => {
+                setAuthError('');
+                setSyncMessage('');
+                setShowAuthModal(true);
+              }}
+              className={`text-xs px-3 py-1.5 rounded-md border flex items-center gap-1.5 transition font-mono ${
+                authUser
+                  ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700/70'
+              }`}
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>{authUser ? authUser.name : 'Sign In / Sync'}</span>
+            </button>
             <a
               href="/jee-2027-plan-review.html"
               target="_blank"
@@ -3418,6 +3524,134 @@ export default function App() {
       <footer className="bg-[#18181b] border-t border-zinc-800 py-3 px-4 text-center text-xs text-zinc-500 font-mono mt-auto">
         FocusFlow JEE 2027 • Shivansh Revision Planner
       </footer>
+
+      {showAuthModal && (
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+          <div className="bg-[#18181b] border border-zinc-800 rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-sm font-bold text-zinc-100">
+                  {authUser ? 'Account & Cloud Sync' : (authMode === 'signup' ? 'Create Sync Account' : 'Sign In to Sync Progress')}
+                </h3>
+              </div>
+              <button onClick={() => setShowAuthModal(false)} className="text-zinc-400 hover:text-zinc-200 p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {authUser ? (
+              <div className="space-y-4 text-xs font-mono">
+                <div className="bg-[#121212] border border-zinc-800 rounded-lg p-3.5 space-y-1">
+                  <div className="text-zinc-100 font-bold text-sm font-sans">{authUser.name}</div>
+                  <div className="text-zinc-400">{authUser.email}</div>
+                  <div className="text-emerald-400 pt-1">
+                    {isOffline ? 'Offline • Queued locally for next connection' : pendingSyncCount > 0 ? `${pendingSyncCount} local item(s) waiting to sync` : 'Cloud synced across devices'}
+                  </div>
+                </div>
+                {syncMessage && <p className="text-emerald-400">{syncMessage}</p>}
+                {authError && <p className="text-rose-400">{authError}</p>}
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleManualAccountSync}
+                    disabled={authBusy || isOffline}
+                    className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-2 rounded-lg font-medium flex items-center justify-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${authBusy ? 'animate-spin' : ''}`} />
+                    <span>{authBusy ? 'Syncing...' : 'Sync Account Now'}</span>
+                  </button>
+                  <button
+                    onClick={handleLogout}
+                    className="bg-zinc-800 hover:bg-zinc-700 text-rose-300 border border-zinc-700 px-3.5 py-2 rounded-lg flex items-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleAuthSubmit} className="space-y-3 text-xs font-mono">
+                <div className="flex bg-[#121212] p-1 rounded-lg border border-zinc-800">
+                  {[['login', 'Sign In'], ['signup', 'Create Account']].map(([m, lbl]) => (
+                    <button
+                      type="button"
+                      key={m}
+                      onClick={() => { setAuthMode(m); setAuthError(''); }}
+                      className={`flex-1 py-1.5 rounded transition ${authMode === m ? 'bg-zinc-800 text-emerald-400 font-bold' : 'text-zinc-400'}`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                {authMode === 'signup' && (
+                  <div>
+                    <label className="text-zinc-400 block mb-1">Full Name</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Shivansh"
+                      value={authForm.name}
+                      onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                      className="w-full bg-[#121212] border border-zinc-800 rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-zinc-400 block mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={authForm.email}
+                    onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                    className="w-full bg-[#121212] border border-zinc-800 rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-zinc-400 block mb-1">Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="Minimum 6 characters"
+                    value={authForm.password}
+                    onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                    className="w-full bg-[#121212] border border-zinc-800 rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                {(() => {
+                  const gs = getGuestDataSummary();
+                  if (gs.attemptsCount === 0 && gs.bookmarksCount === 0) return null;
+                  return (
+                    <label className="flex items-center gap-2 text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={mergeGuestOnLogin}
+                        onChange={(e) => setMergeGuestOnLogin(e.target.checked)}
+                      />
+                      <span>Merge {gs.attemptsCount} guest test(s) &amp; {gs.bookmarksCount} bookmark(s) into this account</span>
+                    </label>
+                  );
+                })()}
+
+                {syncMessage && <p className="text-emerald-400">{syncMessage}</p>}
+                {authError && <p className="text-rose-400">{authError}</p>}
+
+                <button
+                  type="submit"
+                  disabled={authBusy || isOffline}
+                  className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium py-2.5 rounded-lg transition"
+                >
+                  {isOffline ? 'Reconnect Internet to Sign In' : (authBusy ? 'Please wait...' : (authMode === 'signup' ? 'Create Account & Sync' : 'Sign In & Sync'))}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

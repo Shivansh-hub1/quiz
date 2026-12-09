@@ -1,6 +1,7 @@
 require('dotenv').config({ quiet: true });
 const express = require('express');
 const cors = require('cors');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -39,20 +40,23 @@ const tmpBookmarksPath = path.join(os.tmpdir(), 'user-bookmarks.json');
 const configPath = path.join(__dirname, 'app-config.json');
 const tmpConfigPath = path.join(os.tmpdir(), 'app-config.json');
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
-const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || '';
 const SB_BUCKET = 'quiz-db';
-const useSupabase = () => Boolean(SUPABASE_URL && SUPABASE_KEY && process.env.DISABLE_REMOTE_DB !== '1');
+const getSbUrl = () => (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const getSbSecret = () => process.env.SUPABASE_SECRET_KEY || '';
+const getSbPubKey = () => process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+const getSbJwksUrl = () => process.env.SUPABASE_JWKS_URL || (getSbUrl() ? `${getSbUrl()}/auth/v1/.well-known/jwks.json` : '');
+const useSupabase = () => Boolean(getSbUrl() && getSbSecret() && process.env.DISABLE_REMOTE_DB !== '1');
+const useRemoteAuth = () => Boolean(getSbUrl() && (getSbPubKey() || getSbSecret()));
 
 let sbBucketPromise = null;
 async function sbEnsureBucket() {
   if (!useSupabase()) return false;
   if (!sbBucketPromise) {
-    sbBucketPromise = fetch(`${SUPABASE_URL}/storage/v1/bucket`, {
+    sbBucketPromise = fetch(`${getSbUrl()}/storage/v1/bucket`, {
       method: 'POST',
       headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
+        apikey: getSbSecret(),
+        Authorization: `Bearer ${getSbSecret()}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({ id: SB_BUCKET, name: SB_BUCKET, public: false })
@@ -64,10 +68,10 @@ async function sbEnsureBucket() {
 async function sbReadJson(key, fallback) {
   if (!useSupabase()) return null;
   try {
-    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${SB_BUCKET}/${key}?t=${Date.now()}`, {
+    const res = await fetch(`${getSbUrl()}/storage/v1/object/${SB_BUCKET}/${key}?t=${Date.now()}`, {
       headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
+        apikey: getSbSecret(),
+        Authorization: `Bearer ${getSbSecret()}`,
         'Cache-Control': 'no-cache'
       }
     });
@@ -83,11 +87,11 @@ async function sbWriteJson(key, data) {
   if (!useSupabase()) return false;
   try {
     await sbEnsureBucket();
-    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${SB_BUCKET}/${key}`, {
+    const res = await fetch(`${getSbUrl()}/storage/v1/object/${SB_BUCKET}/${key}`, {
       method: 'POST',
       headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
+        apikey: getSbSecret(),
+        Authorization: `Bearer ${getSbSecret()}`,
         'Content-Type': 'application/json',
         'x-upsert': 'true'
       },
@@ -97,6 +101,83 @@ async function sbWriteJson(key, data) {
   } catch (e) {
     return false;
   }
+}
+
+const jwksCache = new Map();
+async function getJwkByKid(jwksUrl, kid, forceRefresh = false) {
+  let keys = !forceRefresh ? jwksCache.get(jwksUrl) : null;
+  if (!keys) {
+    const res = await fetch(jwksUrl);
+    if (!res.ok) return null;
+    const data = await res.json();
+    keys = Array.isArray(data?.keys) ? data.keys : [];
+    jwksCache.set(jwksUrl, keys);
+  }
+  const match = (kid && keys.find(k => k.kid === kid)) || (!kid && keys[0]) || null;
+  if (!match && !forceRefresh) return getJwkByKid(jwksUrl, kid, true);
+  return match;
+}
+
+async function verifySupabaseJwt(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (!['ES256', 'RS256'].includes(header?.alg)) return null;
+    if (typeof payload?.sub !== 'string' || !/^[a-zA-Z0-9_-]{4,64}$/.test(payload.sub)) return null;
+    if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) return null;
+
+    const jwksUrl = getSbJwksUrl();
+    if (!jwksUrl) return null;
+    const jwk = await getJwkByKid(jwksUrl, header.kid);
+    if (!jwk) return null;
+
+    const pubKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+    const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`);
+    const sigBuf = Buffer.from(parts[2], 'base64url');
+    const verifyTarget = header.alg === 'ES256' ? { key: pubKey, dsaEncoding: 'ieee-p1363' } : pubKey;
+    if (!crypto.verify('sha256', signingInput, verifyTarget, sigBuf)) return null;
+
+    const email = payload.email || '';
+    const name = payload.user_metadata?.name || (email ? email.split('@')[0] : 'Student');
+    return { id: payload.sub, email, name };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveOptionalAuth(req, res, next) {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ')) {
+    req.authUser = null;
+    return next();
+  }
+  const token = authHeader.slice(7).trim();
+  const user = await verifySupabaseJwt(token);
+  if (!user) {
+    return res.status(401).json({ success: false, auth_expired: true, error: 'Session expired or invalid. Please sign in again.' });
+  }
+  req.authUser = user;
+  next();
+}
+
+function formatAuthUser(u) {
+  if (!u?.id) return null;
+  const email = u.email || '';
+  const name = u.user_metadata?.name || u.name || (email ? email.split('@')[0] : 'Student');
+  return { id: u.id, email, name };
+}
+
+function formatSessionResponse(data) {
+  return {
+    user: formatAuthUser(data.user),
+    session: {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: data.expires_at || (Date.now() / 1000 + (data.expires_in || 3600))
+    }
+  };
 }
 
 function readJsonLocal(primaryPath, fallbackPath, fallbackValue) {
@@ -172,54 +253,90 @@ async function getMergedQuestions() {
   return [...added.filter(q => !deleted.has(q.id)), ...base];
 }
 
-let attemptsMemory = null;
-async function getAttempts() {
-  const remote = await sbReadJson('attempts.json', []);
-  if (Array.isArray(remote)) {
-    attemptsMemory = remote;
-    return remote;
+function scopePaths(userId, kind) {
+  const safeId = userId && /^[a-zA-Z0-9_-]{4,64}$/.test(userId) ? userId : null;
+  if (!safeId) {
+    return kind === 'attempts'
+      ? { sbKey: 'attempts.json', primary: attemptsPath, fallback: tmpAttemptsPath, memKey: 'guest' }
+      : { sbKey: 'bookmarks.json', primary: bookmarksPath, fallback: tmpBookmarksPath, memKey: 'guest' };
   }
-  const local = readJsonLocal(attemptsPath, tmpAttemptsPath, null);
-  if (Array.isArray(local)) {
-    attemptsMemory = local;
-    return local;
-  }
-  return attemptsMemory ? [...attemptsMemory] : [];
+  const dir = path.join(__dirname, 'users');
+  const tmpDir = path.join(os.tmpdir(), 'ff_users');
+  return {
+    sbKey: `users/${safeId}/${kind}.json`,
+    primary: path.join(dir, `${safeId}-${kind}.json`),
+    fallback: path.join(tmpDir, `${safeId}-${kind}.json`),
+    memKey: safeId
+  };
 }
 
-async function saveAttempt(attempt) {
-  const attempts = await getAttempts();
+function writeJsonSafeScoped(primaryPath, fallbackPath, data) {
+  const targetDir = path.dirname(Boolean(process.env.VERCEL) ? fallbackPath : primaryPath);
+  try { fs.mkdirSync(targetDir, { recursive: true }); } catch {}
+  try {
+    writeJsonSafe(primaryPath, fallbackPath, data);
+  } catch (e) {
+    fs.mkdirSync(path.dirname(fallbackPath), { recursive: true });
+    writeJsonSafe(fallbackPath, fallbackPath, data);
+  }
+}
+
+const attemptsByUser = new Map();
+async function getAttempts(userId = null) {
+  const { sbKey, primary, fallback, memKey } = scopePaths(userId, 'attempts');
+  const remote = await sbReadJson(sbKey, []);
+  if (Array.isArray(remote)) {
+    attemptsByUser.set(memKey, remote);
+    return remote;
+  }
+  const local = readJsonLocal(primary, fallback, null);
+  if (Array.isArray(local)) {
+    attemptsByUser.set(memKey, local);
+    return local;
+  }
+  return attemptsByUser.has(memKey) ? [...attemptsByUser.get(memKey)] : [];
+}
+
+async function saveAttemptsList(next, userId = null) {
+  const { sbKey, primary, fallback, memKey } = scopePaths(userId, 'attempts');
+  attemptsByUser.set(memKey, next);
+  await sbWriteJson(sbKey, next);
+  if (!useSupabase() || !process.env.VERCEL) {
+    writeJsonSafeScoped(primary, fallback, next);
+  }
+}
+
+async function saveAttempt(attempt, userId = null) {
+  const attempts = await getAttempts(userId);
   const existing = attempts.find(a => a.id === attempt.id);
   if (existing) return { result: existing, deduplicated: true };
   const next = [attempt, ...attempts];
-  attemptsMemory = next;
-  await sbWriteJson('attempts.json', next);
-  if (!useSupabase() || !process.env.VERCEL) {
-    writeJsonSafe(attemptsPath, tmpAttemptsPath, next);
-  }
+  await saveAttemptsList(next, userId);
   return { result: attempt, deduplicated: false };
 }
 
-let bookmarksMemory = null;
-async function getBookmarkMap() {
-  const remote = await sbReadJson('bookmarks.json', {});
+const bookmarksByUser = new Map();
+async function getBookmarkMap(userId = null) {
+  const { sbKey, primary, fallback, memKey } = scopePaths(userId, 'bookmarks');
+  const remote = await sbReadJson(sbKey, {});
   if (remote && typeof remote === 'object' && !Array.isArray(remote)) {
-    bookmarksMemory = remote;
+    bookmarksByUser.set(memKey, remote);
     return remote;
   }
-  const local = readJsonLocal(bookmarksPath, tmpBookmarksPath, null);
+  const local = readJsonLocal(primary, fallback, null);
   if (local && typeof local === 'object' && !Array.isArray(local)) {
-    bookmarksMemory = local;
+    bookmarksByUser.set(memKey, local);
     return local;
   }
-  return bookmarksMemory ? { ...bookmarksMemory } : {};
+  return bookmarksByUser.has(memKey) ? { ...bookmarksByUser.get(memKey) } : {};
 }
 
-async function saveBookmarkMap(map) {
-  bookmarksMemory = map;
-  await sbWriteJson('bookmarks.json', map);
+async function saveBookmarkMap(map, userId = null) {
+  const { sbKey, primary, fallback, memKey } = scopePaths(userId, 'bookmarks');
+  bookmarksByUser.set(memKey, map);
+  await sbWriteJson(sbKey, map);
   if (!useSupabase() || !process.env.VERCEL) {
-    writeJsonSafe(bookmarksPath, tmpBookmarksPath, map);
+    writeJsonSafeScoped(primary, fallback, map);
   }
 }
 
@@ -293,6 +410,187 @@ async function requireAdminPin(req, res, next) {
   return res.status(401).json({ success: false, pin_required: true, error: 'Admin PIN required or invalid' });
 }
 
+// 0. AUTHENTICATION & ACCOUNT SYNC APIS
+app.use('/api', resolveOptionalAuth);
+
+app.post('/api/auth/signup', async (req, res) => {
+  if (!useRemoteAuth()) {
+    return res.status(503).json({ success: false, error: 'Supabase Auth is not configured on this server.' });
+  }
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const name = String(req.body?.name || '').trim() || email.split('@')[0] || 'Student';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, error: 'Valid email is required.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ success: false, error: 'Password must be at least 6 characters.' });
+  }
+
+  try {
+    if (getSbSecret()) {
+      const createRes = await fetch(`${getSbUrl()}/auth/v1/admin/users`, {
+        method: 'POST',
+        headers: {
+          apikey: getSbSecret(),
+          Authorization: `Bearer ${getSbSecret()}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { name } })
+      });
+      if (!createRes.ok) {
+        const errBody = await createRes.json().catch(() => ({}));
+        const msg = errBody?.msg || errBody?.message || errBody?.error_description || 'Could not create account.';
+        const status = /already|exists|registered/i.test(msg) ? 409 : createRes.status;
+        return res.status(status).json({ success: false, error: msg });
+      }
+      const loginRes = await fetch(`${getSbUrl()}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const loginData = await loginRes.json();
+      if (!loginRes.ok) {
+        return res.status(loginRes.status).json({ success: false, error: loginData?.error_description || loginData?.msg || 'Signup succeeded but login failed.' });
+      }
+      return res.json({ success: true, ...formatSessionResponse(loginData) });
+    }
+
+    const signRes = await fetch(`${getSbUrl()}/auth/v1/signup`, {
+      method: 'POST',
+      headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, data: { name } })
+    });
+    const signData = await signRes.json();
+    if (!signRes.ok) {
+      return res.status(signRes.status).json({ success: false, error: signData?.msg || signData?.error_description || 'Signup failed.' });
+    }
+    if (!signData.access_token) {
+      return res.status(202).json({ success: true, confirmation_required: true, message: 'Check your email to confirm your account, then sign in.' });
+    }
+    return res.json({ success: true, ...formatSessionResponse(signData) });
+  } catch (e) {
+    return res.status(502).json({ success: false, error: 'Unable to reach Supabase Auth.' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  if (!useRemoteAuth()) {
+    return res.status(503).json({ success: false, error: 'Supabase Auth is not configured on this server.' });
+  }
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!email || !password) {
+    return res.status(400).json({ success: false, error: 'Email and password are required.' });
+  }
+  try {
+    const loginRes = await fetch(`${getSbUrl()}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await loginRes.json();
+    if (!loginRes.ok) {
+      return res.status(401).json({ success: false, error: data?.error_description || data?.msg || 'Invalid email or password.' });
+    }
+    return res.json({ success: true, ...formatSessionResponse(data) });
+  } catch {
+    return res.status(502).json({ success: false, error: 'Unable to reach Supabase Auth.' });
+  }
+});
+
+app.post('/api/auth/refresh', async (req, res) => {
+  if (!useRemoteAuth()) {
+    return res.status(503).json({ success: false, error: 'Supabase Auth is not configured.' });
+  }
+  const refreshToken = String(req.body?.refresh_token || '').trim();
+  if (!refreshToken) {
+    return res.status(400).json({ success: false, error: 'refresh_token is required.' });
+  }
+  try {
+    const r = await fetch(`${getSbUrl()}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken })
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      return res.status(401).json({ success: false, error: data?.error_description || 'Refresh token invalid.' });
+    }
+    return res.json({ success: true, ...formatSessionResponse(data) });
+  } catch {
+    return res.status(502).json({ success: false, error: 'Unable to refresh session.' });
+  }
+});
+
+app.get('/api/auth/me', (req, res) => {
+  if (!req.authUser) {
+    return res.status(401).json({ success: false, error: 'Not signed in' });
+  }
+  return res.json({ success: true, user: req.authUser });
+});
+
+app.post('/api/auth/sync-bulk', async (req, res) => {
+  if (!req.authUser) {
+    return res.status(401).json({ success: false, error: 'Sign in required to sync account progress.' });
+  }
+  const userId = req.authUser.id;
+  const incomingAttempts = Array.isArray(req.body?.attempts) ? req.body.attempts : [];
+  const incomingBookmarks = req.body?.bookmarks && typeof req.body.bookmarks === 'object' ? req.body.bookmarks : {};
+  const mergedGuestAttIds = new Set(Array.isArray(req.body?.merged_guest_attempt_ids) ? req.body.merged_guest_attempt_ids : []);
+  const mergedGuestBmIds = Array.isArray(req.body?.merged_guest_bookmark_ids) ? req.body.merged_guest_bookmark_ids : [];
+
+  const [existingAttempts, existingBookmarks] = await Promise.all([
+    getAttempts(userId),
+    getBookmarkMap(userId)
+  ]);
+
+  const byId = new Map();
+  for (const a of existingAttempts) {
+    if (a?.id) byId.set(a.id, a);
+  }
+  for (const a of incomingAttempts) {
+    if (a?.id && !byId.has(a.id)) byId.set(a.id, a);
+  }
+  const mergedAttempts = Array.from(byId.values()).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+
+  const mergedBookmarks = { ...existingBookmarks };
+  for (const [qId, entry] of Object.entries(incomingBookmarks)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const prev = mergedBookmarks[qId];
+    const prevTs = prev?.updated_at ? new Date(prev.updated_at).getTime() : 0;
+    const nextTs = entry.updated_at ? new Date(entry.updated_at).getTime() : 1;
+    if (!prev || nextTs >= prevTs) {
+      mergedBookmarks[qId] = { ...entry, q_id: qId };
+    }
+  }
+
+  await Promise.all([
+    saveAttemptsList(mergedAttempts, userId),
+    saveBookmarkMap(mergedBookmarks, userId)
+  ]);
+
+  if (mergedGuestAttIds.size > 0 || mergedGuestBmIds.length > 0) {
+    const [guestAttempts, guestBm] = await Promise.all([getAttempts(null), getBookmarkMap(null)]);
+    const nextGuestAttempts = guestAttempts.filter(a => !mergedGuestAttIds.has(a.id));
+    const nextGuestBm = { ...guestBm };
+    mergedGuestBmIds.forEach(id => { delete nextGuestBm[id]; });
+    await Promise.all([
+      nextGuestAttempts.length !== guestAttempts.length ? saveAttemptsList(nextGuestAttempts, null) : Promise.resolve(),
+      mergedGuestBmIds.length > 0 ? saveBookmarkMap(nextGuestBm, null) : Promise.resolve()
+    ]);
+  }
+
+  return res.json({
+    success: true,
+    db_mode: useSupabase() ? 'supabase' : 'local',
+    user: req.authUser,
+    synced_attempts: mergedAttempts.length,
+    attempts: mergedAttempts,
+    bookmarks: mergedBookmarks
+  });
+});
+
 // 1. PUBLIC APIS
 app.get('/api/chapters', async (req, res) => {
   const allQuestions = await getMergedQuestions();
@@ -329,20 +627,22 @@ app.get('/api/quiz/full-mock', async (req, res) => {
 });
 
 app.get('/api/bookmarks', async (req, res) => {
+  const userId = req.authUser?.id || null;
   const [allQuestions, attempts, bookmarkMap] = await Promise.all([
     getMergedQuestions(),
-    getAttempts(),
-    getBookmarkMap()
+    getAttempts(userId),
+    getBookmarkMap(userId)
   ]);
   res.json(buildVaultData(allQuestions, attempts, bookmarkMap, useSupabase() ? 'supabase' : 'local'));
 });
 
 app.post('/api/bookmarks', async (req, res) => {
+  const userId = req.authUser?.id || null;
   const { question_id, bookmarked, tag, note } = req.body || {};
   if (!question_id) {
     return res.status(400).json({ success: false, error: 'question_id is required' });
   }
-  const bookmarkMap = await getBookmarkMap();
+  const bookmarkMap = await getBookmarkMap(userId);
   const existing = bookmarkMap[question_id] || { q_id: question_id, bookmarked: false, tag: '', note: '' };
   const nextEntry = {
     q_id: question_id,
@@ -358,43 +658,48 @@ app.post('/api/bookmarks', async (req, res) => {
     bookmarkMap[question_id] = nextEntry;
   }
 
-  await saveBookmarkMap(bookmarkMap);
+  await saveBookmarkMap(bookmarkMap, userId);
   res.json({ success: true, entry: bookmarkMap[question_id] || null, db_mode: useSupabase() ? 'supabase' : 'local' });
 });
 
 app.get('/api/quiz/mistakes', async (req, res) => {
+  const userId = req.authUser?.id || null;
   const [allQuestions, attempts, bookmarkMap] = await Promise.all([
     getMergedQuestions(),
-    getAttempts(),
-    getBookmarkMap()
+    getAttempts(userId),
+    getBookmarkMap(userId)
   ]);
   res.json(buildMistakesQuiz(allQuestions, attempts, bookmarkMap, req.query));
 });
 
 app.post('/api/submit-test', async (req, res) => {
+  const userId = req.authUser?.id || null;
   const body = req.body || {};
   if (!body.questions || !Array.isArray(body.questions)) {
     return res.status(400).json({ success: false, error: 'Questions array is required' });
   }
   const appConfig = await getAppConfig();
   const attemptData = gradeQuizSubmission(body, appConfig);
-  const saved = await saveAttempt(attemptData);
+  const saved = await saveAttempt(attemptData, userId);
   res.json({
     success: true,
     deduplicated: saved.deduplicated,
+    user_id: userId,
     db_mode: useSupabase() ? 'supabase' : 'local',
     result: saved.result
   });
 });
 
 app.get('/api/analytics', async (req, res) => {
-  const [attempts, bookmarkMap, appConfig] = await Promise.all([getAttempts(), getBookmarkMap(), getAppConfig()]);
+  const userId = req.authUser?.id || null;
+  const [attempts, bookmarkMap, appConfig] = await Promise.all([getAttempts(userId), getBookmarkMap(userId), getAppConfig()]);
   res.json(buildAnalyticsData(attempts, bookmarkMap, appConfig, useSupabase() ? 'supabase' : 'local'));
 });
 
 // 2. PROGRESS TRACKER API
 app.get('/api/progress', async (req, res) => {
-  const attempts = await getAttempts();
+  const userId = req.authUser?.id || null;
+  const attempts = await getAttempts(userId);
   res.json(buildProgressData(attempts));
 });
 
@@ -404,6 +709,7 @@ app.get('/api/app-config', async (req, res) => {
   res.json({
     success: true,
     db_mode: useSupabase() ? 'supabase' : 'local',
+    auth_enabled: useRemoteAuth(),
     pin_required: Boolean(getActiveAdminPin(cfg)),
     pin_env_locked: Boolean(process.env.ADMIN_PIN),
     config: sanitizePublicConfig(cfg)
@@ -429,6 +735,7 @@ app.get('/api/admin/app-config', async (req, res) => {
   res.json({
     success: true,
     db_mode: useSupabase() ? 'supabase' : 'local',
+    auth_enabled: useRemoteAuth(),
     pin_required: Boolean(getActiveAdminPin(cfg)),
     pin_env_locked: Boolean(process.env.ADMIN_PIN),
     config: sanitizePublicConfig(cfg)
@@ -466,10 +773,11 @@ app.post('/api/admin/app-config', async (req, res) => {
 });
 
 app.get('/api/admin/system-stats', async (req, res) => {
+  const userId = req.authUser?.id || null;
   const [allQuestions, attempts, bookmarkMap] = await Promise.all([
     getMergedQuestions(),
-    getAttempts(),
-    getBookmarkMap()
+    getAttempts(userId),
+    getBookmarkMap(userId)
   ]);
   const p1Count = allQuestions.filter(q => q.priority === 1).length;
   const stats = {
@@ -557,11 +865,8 @@ app.delete('/api/admin/question/:id', async (req, res) => {
 });
 
 app.post('/api/admin/reset-attempts', async (req, res) => {
-  attemptsMemory = [];
-  await sbWriteJson('attempts.json', []);
-  if (!useSupabase() || !process.env.VERCEL) {
-    writeJsonSafe(attemptsPath, tmpAttemptsPath, []);
-  }
+  const userId = req.authUser?.id || null;
+  await saveAttemptsList([], userId);
   res.json({ success: true, message: 'Attempt history reset successfully' });
 });
 

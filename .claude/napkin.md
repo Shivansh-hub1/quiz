@@ -33,3 +33,5 @@
    Do instead: Keep the `vite.config.js` `closeBundle` copy step (or place static pages in `public/`) so `/jee-2027-plan-review.html` resolves in production.
 4. **[2026-12-09] Remote config, PIN lock, and Android APK CI live in `app-config.json` + `.github/workflows/build-android-apk.yml`**
    Do instead: Strip `admin_pin` via `sanitizePublicConfig` before returning `/api/app-config`; keep local Windows Kotlin checks clearly labeled uncompiled until GitHub Actions (`ubuntu-latest`, JDK 17, Gradle 8.9) runs on push.
+5. **[2026-12-09] Supabase Auth uses ES256 JWKS (`mailer_autoconfirm: false`) + per-user `quiz-db` paths**
+   Do instead: Use `/auth/v1/admin/users` (`email_confirm: true`) in `POST /api/auth/signup`, verify `ES256` tokens via `crypto.verify(..., { dsaEncoding: 'ieee-p1363' })` against `SUPABASE_JWKS_URL`, scope data under `users/<uid>/`, and strip `merged_guest_attempt_ids` from guest storage after account merge.
