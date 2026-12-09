@@ -4,7 +4,8 @@ import {
   BarChart2, Play, ChevronRight, Pause, RotateCcw, Award, 
   Target, Zap, ExternalLink, Search, ShieldAlert, ArrowRight,
   Layers, Check, RefreshCw, Plus, Trash2, Edit3, FileText, User,
-  HelpCircle, X, Sliders, ChevronLeft, Bookmark, Flame, Database
+  HelpCircle, X, Sliders, ChevronLeft, Bookmark, Flame, Database,
+  Lock, Smartphone, Bell
 } from 'lucide-react';
 
 const SUP_START = '\uE000';
@@ -355,7 +356,18 @@ export default function App() {
   const [progressFilter, setProgressFilter] = useState('All');
   const [progressSearch, setProgressSearch] = useState('');
 
-  // Admin Panel state
+  // Admin Panel & Remote Control state
+  const [remoteConfig, setRemoteConfig] = useState(null);
+  const [pinRequired, setPinRequired] = useState(false);
+  const [pinEnvLocked, setPinEnvLocked] = useState(false);
+  const [adminPin, setAdminPin] = useState(() => {
+    try { return sessionStorage.getItem('ff_admin_pin') || ''; } catch { return ''; }
+  });
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [adminUnlocked, setAdminUnlocked] = useState(true);
+  const [configForm, setConfigForm] = useState(null);
+  const [configSaveMsg, setConfigSaveMsg] = useState('');
   const [adminStats, setAdminStats] = useState(null);
   const [adminQuestions, setAdminQuestions] = useState([]);
   const [adminSearch, setAdminSearch] = useState('');
@@ -379,6 +391,7 @@ export default function App() {
   });
 
   useEffect(() => {
+    fetchAppConfig();
     fetchChapters();
     fetchAnalytics();
     fetchProgress();
@@ -386,12 +399,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    try {
+      window.FocusFlowAndroid?.onQuizStateChanged?.(quizState === 'running');
+    } catch {}
+  }, [quizState]);
+
+  useEffect(() => {
     if (activeTab === 'progress') fetchProgress();
     if (activeTab === 'analytics') fetchAnalytics();
     if (activeTab === 'mistakes') fetchBookmarks();
     if (activeTab === 'admin') {
-      fetchAdminStats();
-      fetchAdminQuestions(1, adminSearch, adminSubjFilter, adminChapFilter);
+      if (!pinRequired || adminPin) {
+        fetchAdminStats();
+        fetchAdminQuestions(1, adminSearch, adminSubjFilter, adminChapFilter);
+        fetchAdminConfig();
+      } else {
+        setAdminUnlocked(false);
+      }
     }
   }, [activeTab]);
 
@@ -514,28 +538,149 @@ export default function App() {
     }
   };
 
-  const fetchAdminStats = async () => {
+  const adminFetch = async (url, options = {}) => {
+    const headers = {
+      ...(options.headers || {}),
+      ...(adminPin ? { 'x-admin-pin': adminPin } : {})
+    };
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      setPinRequired(true);
+      setAdminUnlocked(false);
+    }
+    return res;
+  };
+
+  const fetchAppConfig = async () => {
     try {
-      const res = await fetch('/api/admin/system-stats');
+      const res = await fetch('/api/app-config');
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.config) {
+        setRemoteConfig(data.config);
+        setPinRequired(Boolean(data.pin_required));
+        setPinEnvLocked(Boolean(data.pin_env_locked));
+        setAdminUnlocked(!data.pin_required || Boolean(adminPin));
+        setConfigForm(prev => prev || { ...data.config, new_admin_pin: '' });
+      }
+    } catch (e) {
+      console.error('Failed to fetch app config:', e);
+    }
+  };
+
+  const fetchAdminConfig = async () => {
+    try {
+      const res = await adminFetch('/api/admin/app-config');
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setPinRequired(Boolean(data.pin_required));
+        setPinEnvLocked(Boolean(data.pin_env_locked));
+        setAdminUnlocked(true);
+        setRemoteConfig(data.config);
+        setConfigForm({ ...data.config, new_admin_pin: '' });
+      }
+    } catch (e) {
+      console.error('Failed to fetch admin config:', e);
+    }
+  };
+
+  const handleVerifyPin = async (e) => {
+    e.preventDefault();
+    setPinError('');
+    try {
+      const res = await fetch('/api/admin/verify-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: pinInput })
+      });
+      const data = await res.json();
+      if (res.ok && data.valid) {
+        try { sessionStorage.setItem('ff_admin_pin', pinInput); } catch {}
+        setAdminPin(pinInput);
+        setPinInput('');
+        setAdminUnlocked(true);
+        setTimeout(() => {
+          fetchAdminStats(pinInput);
+          fetchAdminQuestions(1, adminSearch, adminSubjFilter, adminChapFilter, pinInput);
+          fetchAdminConfigWithPin(pinInput);
+        }, 0);
+      } else {
+        setPinError(data.error || 'Invalid Admin PIN');
+      }
+    } catch {
+      setPinError('Unable to verify PIN');
+    }
+  };
+
+  const fetchAdminConfigWithPin = async (pinOverride) => {
+    const res = await fetch('/api/admin/app-config', { headers: pinOverride ? { 'x-admin-pin': pinOverride } : {} });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      setRemoteConfig(data.config);
+      setConfigForm({ ...data.config, new_admin_pin: '' });
+    }
+  };
+
+  const handleSaveAppConfig = async (e) => {
+    e.preventDefault();
+    if (!configForm) return;
+    setConfigSaveMsg('Saving...');
+    try {
+      const payload = { ...configForm };
+      if (!configForm.new_admin_pin?.trim()) delete payload.new_admin_pin;
+      const res = await adminFetch('/api/admin/app-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setRemoteConfig(data.config);
+        setPinRequired(Boolean(data.pin_required));
+        if (configForm.new_admin_pin?.trim() && !pinEnvLocked) {
+          const nextPin = configForm.new_admin_pin.trim();
+          setAdminPin(nextPin);
+          try { sessionStorage.setItem('ff_admin_pin', nextPin); } catch {}
+        }
+        setConfigForm({ ...data.config, new_admin_pin: '' });
+        setConfigSaveMsg('Pushed live to Web & Android!');
+        try { window.FocusFlowAndroid?.syncRemoteConfig?.(); } catch {}
+        fetchAnalytics();
+        setTimeout(() => setConfigSaveMsg(''), 3500);
+      } else {
+        setConfigSaveMsg(data.error || 'Save failed');
+      }
+    } catch {
+      setConfigSaveMsg('Save error');
+    }
+  };
+
+  const fetchAdminStats = async (pinOverride) => {
+    try {
+      const res = pinOverride !== undefined
+        ? await fetch('/api/admin/system-stats', { headers: pinOverride ? { 'x-admin-pin': pinOverride } : {} })
+        : await adminFetch('/api/admin/system-stats');
+      const data = await res.json();
+      if (res.ok && data.success) {
         setAdminStats(data.stats);
+        setAdminUnlocked(true);
       }
     } catch (e) {
       console.error('Failed to fetch admin stats:', e);
     }
   };
 
-  const fetchAdminQuestions = async (page = 1, search = '', subject = 'All', chapter = 'All') => {
+  const fetchAdminQuestions = async (page = 1, search = '', subject = 'All', chapter = 'All', pinOverride) => {
     try {
       let url = `/api/admin/questions?page=${page}&limit=15`;
       if (search) url += `&search=${encodeURIComponent(search)}`;
       if (subject && subject !== 'All') url += `&subject=${encodeURIComponent(subject)}`;
       if (chapter && chapter !== 'All') url += `&chapter=${encodeURIComponent(chapter)}`;
       
-      const res = await fetch(url);
+      const res = pinOverride !== undefined
+        ? await fetch(url, { headers: pinOverride ? { 'x-admin-pin': pinOverride } : {} })
+        : await adminFetch(url);
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setAdminQuestions(data.questions);
         setAdminPage(data.page);
         setAdminTotalPages(data.total_pages);
@@ -871,7 +1016,7 @@ export default function App() {
     };
 
     try {
-      const res = await fetch('/api/admin/question', {
+      const res = await adminFetch('/api/admin/question', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -893,7 +1038,7 @@ export default function App() {
   const handleDeleteQuestion = async (qId) => {
     if (!confirm('Are you sure you want to delete this question?')) return;
     try {
-      const res = await fetch(`/api/admin/question/${qId}`, { method: 'DELETE' });
+      const res = await adminFetch(`/api/admin/question/${qId}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
         fetchAdminQuestions(adminPage, adminSearch, adminSubjFilter, adminChapFilter);
@@ -909,7 +1054,7 @@ export default function App() {
     if (!confirm('WARNING: This will permanently delete all saved test attempts! Proceed?')) return;
     try {
       localStorage.removeItem(ATTEMPTS_KEY);
-      const res = await fetch('/api/admin/reset-attempts', { method: 'POST' });
+      const res = await adminFetch('/api/admin/reset-attempts', { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
         alert('All attempt history has been reset.');
@@ -946,6 +1091,7 @@ export default function App() {
           {/* Navigation Controls */}
           {quizState === 'idle' && (
             <div className="flex flex-wrap items-center gap-1 bg-[#121212] p-1 rounded-lg border border-zinc-800 text-xs font-medium">
+              {remoteConfig?.feature_flags?.daily !== false && (
               <button
                 onClick={() => setActiveTab('daily')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -955,6 +1101,8 @@ export default function App() {
                 <Zap className="w-3.5 h-3.5 text-emerald-400" />
                 Daily Test
               </button>
+              )}
+              {remoteConfig?.feature_flags?.chapter !== false && (
               <button
                 onClick={() => setActiveTab('chapter')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -964,6 +1112,8 @@ export default function App() {
                 <BookOpen className="w-3.5 h-3.5 text-sky-400" />
                 Chapter Tests
               </button>
+              )}
+              {remoteConfig?.feature_flags?.weekly !== false && (
               <button
                 onClick={() => setActiveTab('weekly')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -973,6 +1123,8 @@ export default function App() {
                 <Award className="w-3.5 h-3.5 text-amber-400" />
                 Weekly Tests
               </button>
+              )}
+              {remoteConfig?.feature_flags?.mock !== false && (
               <button
                 onClick={() => setActiveTab('mock')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -982,6 +1134,8 @@ export default function App() {
                 <Target className="w-3.5 h-3.5 text-indigo-400" />
                 75-Q Mock
               </button>
+              )}
+              {remoteConfig?.feature_flags?.mistakes !== false && (
               <button
                 onClick={() => setActiveTab('mistakes')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -996,6 +1150,8 @@ export default function App() {
                   </span>
                 )}
               </button>
+              )}
+              {remoteConfig?.feature_flags?.progress !== false && (
               <button
                 onClick={() => setActiveTab('progress')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -1005,6 +1161,8 @@ export default function App() {
                 <Layers className="w-3.5 h-3.5 text-teal-400" />
                 Progress Tracker
               </button>
+              )}
+              {remoteConfig?.feature_flags?.analytics !== false && (
               <button
                 onClick={() => setActiveTab('analytics')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -1014,6 +1172,7 @@ export default function App() {
                 <BarChart2 className="w-3.5 h-3.5 text-purple-400" />
                 Analytics
               </button>
+              )}
               <button
                 onClick={() => setActiveTab('admin')}
                 className={`px-3 py-1.5 rounded-md transition flex items-center gap-1.5 ${
@@ -1026,17 +1185,35 @@ export default function App() {
             </div>
           )}
 
-          <a
-            href="/jee-2027-plan-review.html"
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1.5 rounded-md border border-zinc-700/70 flex items-center gap-1.5 transition font-mono"
-          >
-            <span>50-Day Schedule</span>
-            <ExternalLink className="w-3 h-3 text-zinc-400" />
-          </a>
+          <div className="flex items-center gap-2">
+            {typeof window !== 'undefined' && window.FocusFlowAndroid && (
+              <button
+                onClick={() => window.FocusFlowAndroid.openNativeSettings?.()}
+                className="text-xs bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 px-3 py-1.5 rounded-md border border-emerald-500/30 flex items-center gap-1.5 transition font-mono"
+              >
+                <Smartphone className="w-3 h-3" />
+                <span>App Settings</span>
+              </button>
+            )}
+            <a
+              href="/jee-2027-plan-review.html"
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1.5 rounded-md border border-zinc-700/70 flex items-center gap-1.5 transition font-mono"
+            >
+              <span>50-Day Schedule</span>
+              <ExternalLink className="w-3 h-3 text-zinc-400" />
+            </a>
+          </div>
         </div>
       </header>
+
+      {remoteConfig?.announcement_banner && (
+        <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-center text-xs font-mono text-amber-300 flex items-center justify-center gap-2">
+          <Bell className="w-3.5 h-3.5 shrink-0" />
+          <span>{remoteConfig.announcement_banner}</span>
+        </div>
+      )}
 
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 overflow-x-hidden">
@@ -1047,8 +1224,23 @@ export default function App() {
           </div>
         )}
 
+        {/* ----------------- MAINTENANCE NOTICE ----------------- */}
+        {!loading && quizState === 'idle' && remoteConfig?.maintenance_mode && activeTab !== 'admin' && (
+          <div className="bg-[#18181b] border border-amber-500/30 rounded-xl p-8 text-center space-y-3 max-w-lg mx-auto my-8">
+            <ShieldAlert className="w-8 h-8 text-amber-400 mx-auto" />
+            <h2 className="text-base font-bold text-zinc-100">Maintenance Mode Active</h2>
+            <p className="text-xs text-zinc-400">{remoteConfig.maintenance_message}</p>
+            <button
+              onClick={() => setActiveTab('admin')}
+              className="text-xs font-mono bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-4 py-2 rounded-lg border border-zinc-700"
+            >
+              Open Admin Control
+            </button>
+          </div>
+        )}
+
         {/* ----------------- LANDING VIEWS ----------------- */}
-        {!loading && quizState === 'idle' && (
+        {!loading && quizState === 'idle' && (!remoteConfig?.maintenance_mode || activeTab === 'admin') && (
           <div className="space-y-6 w-full">
             {/* VIEW 1: DAILY PRACTICE (PRIMARY DEFAULT LANDING VIEW) */}
             {activeTab === 'daily' && (
@@ -1397,7 +1589,7 @@ export default function App() {
               <div className="space-y-4">
                 <div className="bg-[#18181b] p-5 rounded-xl border border-zinc-800 flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <div className="flex items-center gap-2 mb-1">
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
                       <h2 className="text-lg font-bold text-zinc-100">Mistake & Bookmark Vault</h2>
                       {vaultData && (
                         <span className={`text-[10px] font-mono px-2 py-0.5 rounded border flex items-center gap-1 ${
@@ -1409,9 +1601,14 @@ export default function App() {
                           {vaultData.db_mode === 'supabase' ? 'Supabase DB' : 'Local'}
                         </span>
                       )}
+                      {vaultData && (vaultData.redeemed_count > 0) && (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
+                          {vaultData.redeemed_count} Mastered (2/2)
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-zinc-400">
-                      Wrong questions from tests appear automatically and clear once you answer them right. Tag errors (K/S/A/T) and reattempt anytime.
+                      Wrong questions enter Spaced Repetition: answer right twice (with a 3-day check after your 1st win) to graduate them.
                     </p>
                   </div>
 
@@ -1427,8 +1624,9 @@ export default function App() {
                 <div className="bg-[#18181b] p-4 rounded-xl border border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
                   <div className="flex flex-wrap items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800">
                     {[
+                      ['due', `Due Now (${vaultData?.due_count ?? 0})`],
                       ['all', 'All'],
-                      ['mistakes', `Mistakes (${vaultData?.mistakes?.length || 0})`],
+                      ['mistakes', `Active (${vaultData?.mistakes?.length || 0})`],
                       ['bookmarked', `Bookmarked (${vaultData?.bookmarks?.length || 0})`]
                     ].map(([val, label]) => (
                       <button
@@ -1466,15 +1664,34 @@ export default function App() {
 
                 {(() => {
                   const itemsMap = new Map();
-                  if (vaultData && (vaultMode === 'all' || vaultMode === 'mistakes')) {
+                  if (vaultData && (vaultMode === 'due' || vaultMode === 'all' || vaultMode === 'mistakes')) {
                     vaultData.mistakes.forEach(m => {
-                      itemsMap.set(m.question.id, { q: m.question, isMistake: true, lastAns: m.last_user_ans, quizTitle: m.quiz_title });
+                      if (vaultMode === 'due' && !m.is_due) return;
+                      itemsMap.set(m.question.id, {
+                        q: m.question,
+                        isMistake: true,
+                        lastAns: m.last_user_ans,
+                        quizTitle: m.quiz_title,
+                        streak: m.redemption_streak || 0,
+                        dueLabel: m.due_label,
+                        isDue: m.is_due,
+                        nextReview: m.next_review_at
+                      });
                     });
                   }
                   if (vaultData && (vaultMode === 'all' || vaultMode === 'bookmarked')) {
                     vaultData.bookmarks.forEach(b => {
                       const prev = itemsMap.get(b.q_id);
-                      itemsMap.set(b.q_id, { q: b.question, isMistake: prev?.isMistake || false, lastAns: prev?.lastAns, quizTitle: prev?.quizTitle });
+                      itemsMap.set(b.q_id, {
+                        q: b.question,
+                        isMistake: prev?.isMistake || false,
+                        lastAns: prev?.lastAns,
+                        quizTitle: prev?.quizTitle,
+                        streak: prev?.streak || 0,
+                        dueLabel: prev?.dueLabel,
+                        isDue: prev?.isDue,
+                        nextReview: prev?.nextReview
+                      });
                     });
                   }
                   const list = Array.from(itemsMap.values()).filter(({ q }) => {
@@ -1492,7 +1709,7 @@ export default function App() {
 
                   return (
                     <div className="space-y-3">
-                      {list.map(({ q, isMistake, lastAns }) => {
+                      {list.map(({ q, isMistake, lastAns, streak, dueLabel, isDue, nextReview }) => {
                         const meta = bookmarkMap[q.id] || { bookmarked: false, tag: '', note: '' };
                         const expanded = !!expandedVaultIds[q.id];
                         return (
@@ -1504,6 +1721,15 @@ export default function App() {
                                 {isMistake && (
                                   <span className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[10px]">
                                     Last wrong: {lastAns} (Ans: {q.correct_ans || '—'})
+                                  </span>
+                                )}
+                                {isMistake && dueLabel && (
+                                  <span className={`px-2 py-0.5 rounded border text-[10px] ${
+                                    isDue
+                                      ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                                      : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
+                                  }`}>
+                                    {dueLabel} • {streak}/2{nextReview && !isDue ? ` (Next ${new Date(nextReview).toLocaleDateString()})` : ''}
                                   </span>
                                 )}
                               </div>
@@ -1734,7 +1960,7 @@ export default function App() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                       <div className="bg-[#18181b] p-4 rounded-xl border border-zinc-800">
                         <span className="text-xs text-zinc-400 block mb-1">Total Tests Completed</span>
                         <div className="text-2xl font-bold text-zinc-100 font-mono">
@@ -1753,6 +1979,42 @@ export default function App() {
                           {analyticsData.stats.avg_accuracy_percent}%
                         </div>
                       </div>
+                      <div className="bg-[#18181b] p-4 rounded-xl border border-indigo-500/30">
+                        <span className="text-xs text-indigo-300 block mb-1">Est. JEE Jan Percentile</span>
+                        <div className="text-2xl font-bold text-indigo-400 font-mono">
+                          {analyticsData.stats.projected_percentile ? `~${analyticsData.stats.projected_percentile}%` : '—'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2c: Target Score & Percentile Tracker */}
+                    <div className="bg-[#18181b] p-5 rounded-xl border border-zinc-800 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-zinc-200">Target Score & JEE Jan Percentile Tracker</h3>
+                          <p className="text-[11px] font-mono text-zinc-400">
+                            Target: {analyticsData.stats.target_score || 200}/300 ({analyticsData.stats.target_percentile || 99}%ile) • Avg Scaled: {analyticsData.stats.avg_normalized_300 || 0}/300 • Best: {analyticsData.stats.best_normalized_300 || 0}/300
+                          </p>
+                        </div>
+                        <span className="text-xs font-mono px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                          {Math.min(100, Math.max(0, Math.round(((analyticsData.stats.avg_normalized_300 || 0) / (analyticsData.stats.target_score || 200)) * 100)))}% of Target
+                        </span>
+                      </div>
+                      <div className="w-full h-2.5 bg-[#121212] rounded-full overflow-hidden border border-zinc-800">
+                        <div
+                          className="h-full bg-gradient-to-r from-emerald-500 to-indigo-500 transition-all duration-500"
+                          style={{ width: `${Math.min(100, Math.max(0, Math.round(((analyticsData.stats.avg_normalized_300 || 0) / (analyticsData.stats.target_score || 200)) * 100)))}%` }}
+                        />
+                      </div>
+                      {Array.isArray(analyticsData.score_trend) && analyticsData.score_trend.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1 font-mono text-[11px]">
+                          {analyticsData.score_trend.slice(0, 6).map(t => (
+                            <span key={t.id} className="bg-[#121212] border border-zinc-800 px-2.5 py-1 rounded text-zinc-300">
+                              {t.normalized_300}/300 <span className="text-indigo-400">(~{t.estimated_percentile}%ile)</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {analyticsData.stats.subject_totals && (
@@ -1846,6 +2108,239 @@ export default function App() {
             {/* VIEW 7: ADMIN PANEL */}
             {activeTab === 'admin' && (
               <div className="space-y-6">
+                {pinRequired && !adminUnlocked ? (
+                  <form onSubmit={handleVerifyPin} className="max-w-sm mx-auto bg-[#18181b] border border-zinc-800 rounded-xl p-6 space-y-4 my-8">
+                    <div className="flex items-center gap-2 text-zinc-100 font-bold text-sm">
+                      <Lock className="w-4 h-4 text-rose-400" />
+                      <span>Admin Control PIN Locked</span>
+                    </div>
+                    <p className="text-xs text-zinc-400">
+                      Enter your Admin PIN to modify questions, reset stats, or push Website & Android updates.
+                    </p>
+                    <input
+                      type="password"
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value)}
+                      placeholder="Enter Admin PIN..."
+                      className="w-full bg-[#121212] border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-100 font-mono focus:outline-none focus:border-emerald-500"
+                      autoFocus
+                    />
+                    {pinError && <p className="text-xs font-mono text-rose-400">{pinError}</p>}
+                    <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium py-2 rounded-lg transition">
+                      Unlock Admin Panel
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    {/* Website & Android Remote Control Center */}
+                    {configForm && (
+                      <form onSubmit={handleSaveAppConfig} className="bg-[#18181b] p-5 rounded-xl border border-zinc-800 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                          <div className="flex items-center gap-2">
+                            <Smartphone className="w-4 h-4 text-emerald-400" />
+                            <h3 className="text-sm font-bold text-zinc-100">Website & Android App Control Center</h3>
+                          </div>
+                          <div className="flex items-center gap-2 text-xs font-mono">
+                            {configSaveMsg && <span className="text-emerald-400">{configSaveMsg}</span>}
+                            {pinRequired && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  try { sessionStorage.removeItem('ff_admin_pin'); } catch {}
+                                  setAdminPin('');
+                                  setAdminUnlocked(false);
+                                }}
+                                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-2.5 py-1 rounded border border-zinc-700"
+                              >
+                                Lock Admin
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono">
+                          <div>
+                            <label className="text-zinc-400 block mb-1">Target Score (/300)</label>
+                            <input
+                              type="number"
+                              min="40"
+                              max="300"
+                              value={configForm.target_score ?? 200}
+                              onChange={(e) => setConfigForm({ ...configForm, target_score: Number(e.target.value) })}
+                              className="w-full bg-[#121212] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-zinc-400 block mb-1">Target Percentile</label>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min="50"
+                              max="100"
+                              value={configForm.target_percentile ?? 99}
+                              onChange={(e) => setConfigForm({ ...configForm, target_percentile: Number(e.target.value) })}
+                              className="w-full bg-[#121212] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-zinc-400 block mb-1">Announcement Banner</label>
+                            <input
+                              type="text"
+                              placeholder="Optional banner for Web & Android..."
+                              value={configForm.announcement_banner || ''}
+                              onChange={(e) => setConfigForm({ ...configForm, announcement_banner: e.target.value })}
+                              className="w-full bg-[#121212] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-zinc-400 block mb-1">
+                              {pinEnvLocked ? 'Admin PIN (Locked by ENV)' : 'Set / Change Admin PIN'}
+                            </label>
+                            <input
+                              type="password"
+                              disabled={pinEnvLocked}
+                              placeholder={pinRequired ? 'Leave blank to keep current' : 'Leave empty for no PIN'}
+                              value={configForm.new_admin_pin || ''}
+                              onChange={(e) => setConfigForm({ ...configForm, new_admin_pin: e.target.value })}
+                              className="w-full bg-[#121212] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100 disabled:opacity-50"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-4 text-xs font-mono pt-1">
+                          <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={configForm.negative_marking !== false}
+                              onChange={(e) => setConfigForm({ ...configForm, negative_marking: e.target.checked })}
+                            />
+                            Negative Marking (-1)
+                          </label>
+                          <label className="flex items-center gap-2 text-amber-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(configForm.maintenance_mode)}
+                              onChange={(e) => setConfigForm({ ...configForm, maintenance_mode: e.target.checked })}
+                            />
+                            Maintenance Mode (Lock Tests)
+                          </label>
+                          {['daily', 'chapter', 'weekly', 'mock', 'mistakes', 'progress', 'analytics'].map(flag => (
+                            <label key={flag} className="flex items-center gap-1.5 text-zinc-400 cursor-pointer capitalize">
+                              <input
+                                type="checkbox"
+                                checked={configForm.feature_flags?.[flag] !== false}
+                                onChange={(e) => setConfigForm({
+                                  ...configForm,
+                                  feature_flags: { ...(configForm.feature_flags || {}), [flag]: e.target.checked }
+                                })}
+                              />
+                              {flag}
+                            </label>
+                          ))}
+                        </div>
+
+                        <div className="bg-[#121212] p-3.5 rounded-lg border border-zinc-800 space-y-3 text-xs font-mono">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sky-400 font-bold">Push Android APK Update</span>
+                            <button
+                              type="button"
+                              onClick={() => setConfigForm({
+                                ...configForm,
+                                android_update: {
+                                  ...(configForm.android_update || {}),
+                                  apk_download_url: 'https://github.com/Shivansh-hub1/quiz/releases/latest/download/focusflow-jee-2027.apk'
+                                }
+                              })}
+                              className="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-2.5 py-1 rounded border border-zinc-700"
+                            >
+                              Fill GitHub Latest APK URL
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div>
+                              <label className="text-zinc-500 block mb-1">Latest Version Code</label>
+                              <input
+                                type="number"
+                                min="1"
+                                value={configForm.android_update?.latest_version_code || 1}
+                                onChange={(e) => setConfigForm({
+                                  ...configForm,
+                                  android_update: { ...(configForm.android_update || {}), latest_version_code: Number(e.target.value) }
+                                })}
+                                className="w-full bg-[#18181b] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-zinc-500 block mb-1">Version Name</label>
+                              <input
+                                type="text"
+                                value={configForm.android_update?.latest_version_name || '1.0.0'}
+                                onChange={(e) => setConfigForm({
+                                  ...configForm,
+                                  android_update: { ...(configForm.android_update || {}), latest_version_name: e.target.value }
+                                })}
+                                className="w-full bg-[#18181b] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-zinc-500 block mb-1">Min Supported Code</label>
+                              <input
+                                type="number"
+                                min="1"
+                                value={configForm.android_update?.min_supported_version_code || 1}
+                                onChange={(e) => setConfigForm({
+                                  ...configForm,
+                                  android_update: { ...(configForm.android_update || {}), min_supported_version_code: Number(e.target.value) }
+                                })}
+                                className="w-full bg-[#18181b] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                              />
+                            </div>
+                            <div className="flex items-end pb-1.5">
+                              <label className="flex items-center gap-2 text-rose-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(configForm.android_update?.force_update)}
+                                  onChange={(e) => setConfigForm({
+                                    ...configForm,
+                                    android_update: { ...(configForm.android_update || {}), force_update: e.target.checked }
+                                  })}
+                                />
+                                Force Update
+                              </label>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <input
+                              type="url"
+                              placeholder="APK Download URL (https://...)"
+                              value={configForm.android_update?.apk_download_url || ''}
+                              onChange={(e) => setConfigForm({
+                                ...configForm,
+                                android_update: { ...(configForm.android_update || {}), apk_download_url: e.target.value }
+                              })}
+                              className="w-full bg-[#18181b] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Release notes shown in Android update popup..."
+                              value={configForm.android_update?.release_notes || ''}
+                              onChange={(e) => setConfigForm({
+                                ...configForm,
+                                android_update: { ...(configForm.android_update || {}), release_notes: e.target.value }
+                              })}
+                              className="w-full bg-[#18181b] border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-100"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end">
+                          <button type="submit" className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-4 py-2 rounded-lg transition">
+                            Save & Push Remote Settings
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
                 {/* Admin System Summary Cards */}
                 {adminStats && (
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
@@ -2015,6 +2510,8 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -2650,7 +3147,7 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 font-mono text-xs">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 font-mono text-xs">
                 <div className="bg-[#121212] p-3 rounded-lg border border-zinc-800">
                   <span className="text-zinc-500 block text-[10px]">Score</span>
                   <strong className="text-xl font-bold text-emerald-400">{quizResult.score} / {quizResult.max_marks}</strong>
@@ -2668,6 +3165,11 @@ export default function App() {
                   <strong className="text-lg font-bold text-zinc-200">
                     <span className="text-emerald-400">{quizResult.correct_count}</span> / <span className="text-rose-400">{quizResult.wrong_count}</span>
                   </strong>
+                </div>
+                <div className="bg-[#121212] p-3 rounded-lg border border-indigo-500/30">
+                  <span className="text-indigo-300 block text-[10px]">Est. JEE Band</span>
+                  <strong className="text-lg font-bold text-indigo-400">~{quizResult.estimated_percentile ?? 0}%ile</strong>
+                  <span className="block text-[10px] text-zinc-500">{quizResult.normalized_300 ?? 0}/300 (Target {quizResult.target_score || 200})</span>
                 </div>
               </div>
 

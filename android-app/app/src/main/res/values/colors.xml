@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ff_bg">#121212</color>
+    <color name="ff_surface">#18181B</color>
+    <color name="ff_border">#27272A</color>
+    <color name="ff_text_primary">#F4F4F5</color>
+    <color name="ff_text_muted">#A1A1AA</color>
+    <color name="ff_emerald">#10B981</color>
+    <color name="ff_emerald_dark">#059669</color>
+    <color name="ff_amber">#F59E0B</color>
+    <color name="ff_rose">#F43F5E</color>
+</resources>

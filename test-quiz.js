@@ -8,7 +8,7 @@ const path = require('path');
 process.env.DISABLE_REMOTE_DB = '1';
 const app = require('./server');
 
-function request(port, method, reqPath, body) {
+function request(port, method, reqPath, body, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     const payload = body ? JSON.stringify(body) : null;
     const req = http.request({
@@ -16,7 +16,10 @@ function request(port, method, reqPath, body) {
       port,
       path: reqPath,
       method,
-      headers: payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}
+      headers: {
+        ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+        ...extraHeaders
+      }
     }, (res) => {
       let data = '';
       res.on('data', chunk => { data += chunk; });
@@ -41,13 +44,16 @@ function request(port, method, reqPath, body) {
   const attemptsPath = path.join(__dirname, 'user-attempts.json');
   const bookmarksPath = path.join(__dirname, 'user-bookmarks.json');
   const customPath = path.join(__dirname, 'custom-questions.json');
+  const configPath = path.join(__dirname, 'app-config.json');
   const attemptsBackup = fs.existsSync(attemptsPath) ? fs.readFileSync(attemptsPath, 'utf8') : '[]';
   const bookmarksBackup = fs.existsSync(bookmarksPath) ? fs.readFileSync(bookmarksPath, 'utf8') : null;
   const customBackup = fs.existsSync(customPath) ? fs.readFileSync(customPath, 'utf8') : null;
+  const configBackup = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : null;
 
   try {
     fs.writeFileSync(attemptsPath, '[]');
     fs.writeFileSync(bookmarksPath, '{}');
+    if (fs.existsSync(configPath)) fs.unlinkSync(configPath);
     const chaptersRes = await request(port, 'GET', '/api/chapters');
     assert.strictEqual(chaptersRes.status, 200);
     assert.strictEqual(chaptersRes.body.chapters.length, 39);
@@ -68,6 +74,12 @@ function request(port, method, reqPath, body) {
     const stemImgCount = bank.filter(q => Array.isArray(q.images) && q.images.length > 0).length;
     const optImgCount = bank.filter(q => Array.isArray(q.options) && q.options.some(o => o.image)).length;
     assert(stemImgCount >= 200 && optImgCount >= 80, `Expected restored stem/option images, got ${stemImgCount}/${optImgCount}`);
+    assert.strictEqual(bank.filter(q => /(?:\s|^)-1-1\b/.test(q.explanation || '')).length, 0, 'Repaired broken -1-1 explanations');
+    assert.strictEqual(
+      bank.filter(q => Array.isArray(q.options) && q.options.length === 0 && !/integer|numerical|value of|nearest integer/i.test(q.q_text) && ['A', 'B', 'C', 'D'].includes((q.correct_ans || '').toUpperCase())).length,
+      0,
+      'No A-D MCQs with empty options array'
+    );
 
     for (const ep of [
       '/api/quiz/daily?day=5',
@@ -108,6 +120,7 @@ function request(port, method, reqPath, body) {
     });
     assert.strictEqual(submitRes.status, 200);
     assert.strictEqual(submitRes.body.result.score, 7);
+    assert(submitRes.body.result.estimated_percentile > 0 && submitRes.body.result.normalized_300 > 0);
     assert.strictEqual(submitRes.body.result.details[0].time_spent_seconds, 7);
     assert.deepStrictEqual(submitRes.body.result.details[0].images, ['https://example.com/a.png']);
     assert.strictEqual(submitRes.body.result.details[2].status, 'ungraded');
@@ -137,11 +150,89 @@ function request(port, method, reqPath, body) {
     assert.strictEqual(analyticsRes.status, 200);
     assert.strictEqual(analyticsRes.body.stats.error_tag_counts.K, 1);
     assert(analyticsRes.body.stats.streak_days >= 1);
+    assert(analyticsRes.body.stats.projected_percentile > 0);
+    assert(analyticsRes.body.score_trend.length >= 1);
+
+    // 1.b Spaced-Repetition Mistake Redemption (1st win -> 3d cooldown; 2nd win -> graduated)
+    const redeem1 = await request(port, 'POST', '/api/submit-test', {
+      quiz_title: 'Redeem 1',
+      time_spent_seconds: 5,
+      user_answers: { q2: 'C' },
+      questions: [{ id: 'q2', subject: 'Physics', chapter: 'Current Electricity (No Potentiometer)', q_text: 'Q2', options: [{ badge: 'C', text: '3' }], correct_ans: 'C' }]
+    });
+    assert.strictEqual(redeem1.status, 200);
+    const vAfter1 = await request(port, 'GET', '/api/bookmarks');
+    const q2Mistake = vAfter1.body.mistakes.find(m => m.question.id === 'q2');
+    assert(q2Mistake && q2Mistake.redemption_streak === 1 && q2Mistake.is_due === false);
+    const dueRes = await request(port, 'GET', '/api/quiz/mistakes?mode=due&limit=10');
+    assert.strictEqual(dueRes.body.questions.some(q => q.id === 'q2'), false);
+
+    await request(port, 'POST', '/api/submit-test', {
+      quiz_title: 'Redeem 2',
+      time_spent_seconds: 5,
+      user_answers: { q2: 'C' },
+      questions: [{ id: 'q2', subject: 'Physics', chapter: 'Current Electricity (No Potentiometer)', q_text: 'Q2', options: [{ badge: 'C', text: '3' }], correct_ans: 'C' }]
+    });
+    const vAfter2 = await request(port, 'GET', '/api/bookmarks');
+    assert.strictEqual(vAfter2.body.mistakes.some(m => m.question.id === 'q2'), false);
+    assert(vAfter2.body.redeemed_count >= 1);
+
+    // 3.b Admin PIN protection & Remote Control / Push Android Update API
+    const pubCfg1 = await request(port, 'GET', '/api/app-config');
+    assert.strictEqual(pubCfg1.status, 200);
+    assert.strictEqual(pubCfg1.body.pin_required, false);
+    assert.strictEqual('admin_pin' in pubCfg1.body.config, false);
+
+    const setCfg = await request(port, 'POST', '/api/admin/app-config', {
+      new_admin_pin: '4321',
+      target_score: 240,
+      negative_marking: false,
+      announcement_banner: 'Test Banner',
+      android_update: { latest_version_code: 2, latest_version_name: '1.1.0', force_update: true }
+    });
+    assert.strictEqual(setCfg.status, 200);
+    assert.strictEqual(setCfg.body.pin_required, true);
+
+    const pubCfg2 = await request(port, 'GET', '/api/app-config');
+    assert.strictEqual(pubCfg2.body.pin_required, true);
+    assert.strictEqual(pubCfg2.body.config.target_score, 240);
+    assert.strictEqual(pubCfg2.body.config.android_update.latest_version_code, 2);
+    assert.strictEqual(pubCfg2.body.config.android_update.force_update, true);
+    assert.strictEqual('admin_pin' in pubCfg2.body.config, false);
+
+    const denied = await request(port, 'GET', '/api/admin/system-stats');
+    assert.strictEqual(denied.status, 401);
+    const badPin = await request(port, 'POST', '/api/admin/verify-pin', { pin: '0000' });
+    assert.strictEqual(badPin.status, 401);
+    const okPin = await request(port, 'POST', '/api/admin/verify-pin', { pin: '4321' });
+    assert.strictEqual(okPin.status, 200);
+    const allowed = await request(port, 'GET', '/api/admin/system-stats', null, { 'x-admin-pin': '4321' });
+    assert.strictEqual(allowed.status, 200);
+
+    // Negative marking disabled via remote control
+    const noNegSub = await request(port, 'POST', '/api/submit-test', {
+      quiz_title: 'No Neg Check',
+      time_spent_seconds: 1,
+      user_answers: { qn: 'A' },
+      questions: [{ id: 'qn', subject: 'Maths', chapter: 'Statistics', q_text: 'QN', options: [{ badge: 'B', text: '2' }], correct_ans: 'B' }]
+    });
+    assert.strictEqual(noNegSub.body.result.score, 0);
+
+    // Unlock PIN & restore defaults
+    const resetCfg = await request(port, 'POST', '/api/admin/app-config', {
+      new_admin_pin: '',
+      target_score: 200,
+      negative_marking: true,
+      announcement_banner: '',
+      android_update: { latest_version_code: 1, latest_version_name: '1.0.0', force_update: false }
+    }, { 'x-admin-pin': '4321' });
+    assert.strictEqual(resetCfg.status, 200);
+    assert.strictEqual(resetCfg.body.pin_required, false);
 
     const progressRes = await request(port, 'GET', '/api/progress');
     assert.strictEqual(progressRes.status, 200);
     assert.strictEqual(progressRes.body.matrix.find(m => m.id === 'c15').attempted, 1);
-    assert.strictEqual(progressRes.body.matrix.find(m => m.id === 'p4').attempted, 2);
+    assert.strictEqual(progressRes.body.matrix.find(m => m.id === 'p4').attempted, 4); // q2+qnum plus Redeem 1 & 2
 
     // Admin custom question override persistence
     const addRes = await request(port, 'POST', '/api/admin/question', {
@@ -177,6 +268,8 @@ function request(port, method, reqPath, body) {
     else if (bookmarksBackup !== null) fs.writeFileSync(bookmarksPath, bookmarksBackup);
     if (customBackup === null && fs.existsSync(customPath)) fs.unlinkSync(customPath);
     else if (customBackup !== null) fs.writeFileSync(customPath, customBackup);
+    if (configBackup === null && fs.existsSync(configPath)) fs.unlinkSync(configPath);
+    else if (configBackup !== null) fs.writeFileSync(configPath, configBackup);
     server.close();
   }
 })().catch((err) => {

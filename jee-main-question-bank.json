@@ -1308,8 +1308,25 @@
       "year": 2024,
       "priority": 2,
       "priority_label": "Priority 2: High Yield (2024)",
-      "q_text": "Match List - I with List - II.\n\n| List - I (Reaction) | List - II (Reagent(s)) |\n| --- | --- |\n| A. (diagram omitted) | I. Na2Cr2O7,H2SO4 |\n| B. (diagram omitted) | II. (i) NaOH , (ii) CH3Cl |\n| C. (diagram omitted) | III. (i) NaOH,CHCl3 , (ii) NaOH , (iii) HCl |\n| D. (diagram omitted) | IV. (i) NaOH , (ii) CO2 , (iii) HCl |\n\nChoose the correct answer from the options given below :",
-      "options": [],
+      "q_text": "Match List - I with List - II.\n\n| List - I (Reaction) | List - II (Reagent(s)) |\n| --- | --- |\n| A. [Reaction structure in diagram] | I. Na2Cr2O7,H2SO4 |\n| B. [Reaction structure in diagram] | II. (i) NaOH , (ii) CH3Cl |\n| C. [Reaction structure in diagram] | III. (i) NaOH,CHCl3 , (ii) NaOH , (iii) HCl |\n| D. [Reaction structure in diagram] | IV. (i) NaOH , (ii) CO2 , (iii) HCl |\n\nChoose the correct answer from the options given below :",
+      "options": [
+        {
+          "badge": "A",
+          "text": "(A)-(II), (B)-(I), (C)-(III), (D)-(IV)"
+        },
+        {
+          "badge": "B",
+          "text": "(A)-(IV), (B)-(I), (C)-(III), (D)-(II)"
+        },
+        {
+          "badge": "C",
+          "text": "(A)-(IV), (B)-(III), (C)-(I), (D)-(II)"
+        },
+        {
+          "badge": "D",
+          "text": "(A)-(II), (B)-(III), (C)-(I), (D)-(IV)"
+        }
+      ],
       "correct_ans": "C",
       "explanation": "(A) Phenol to salicylic acid is Kolbe's reaction: NaOH gives sodium phenoxide, CO2 carboxylates it at the ortho position, and HCl liberates the acid, so (A)–(IV).\n (B) Phenol to salicylaldehyde is the Reimer–Tiemann reaction: CHCl3 and NaOH put an ortho -CHCl2 group on the phenoxide, NaOH hydrolyses it to -CHO , and HCl frees the phenolic -OH , so (B)–(III).\n (C) Phenol to p-benzoquinone is oxidation by chromic acid, Na2Cr2O7 with H2SO4 , so (C)–(I).\n (D) Phenol to anisole is the Williamson synthesis: NaOH gives the phenoxide ion, which displaces chloride from CH3Cl , so (D)–(II).\n C6H5O-+CH3ClC6H5OCH3+Cl- \n The match is (A)–(IV), (B)–(III), (C)–(I), (D)–(II).\n Hence, the correct option is (C).",
       "images": [
@@ -4989,7 +5006,7 @@
         }
       ],
       "correct_ans": "B",
-      "explanation": "Curve 1 is a straight line, [R]=[R]0-kt , so reaction 1 is zero order; curves 2 and 3 are exponential decays. The three reactions do not all have the same order, so (A) is wrong.\n For a given order, the concentration left at time t from the same [R]0 depends only on the product kt and is smaller for a larger k (for first order, [R]=[R]0e-kt ). At every instant curve 3 lies below curve 2, so k3k2 and (B) is correct.\n The rate constant of a zero-order reaction has units of concentration per time, -1-1 , not -1 , so (C) is wrong.\n Thermal decomposition of HI on a gold surface is zero order (rate =k ), so it is an example of reaction 1, not reaction 2; (D) is wrong.\n Hence, the correct option is (B).",
+      "explanation": "Curve 1 is a straight line, [R]=[R]0-kt , so reaction 1 is zero order; curves 2 and 3 are exponential decays. The three reactions do not all have the same order, so (A) is wrong.\n For a given order, the concentration left at time t from the same [R]0 depends only on the product kt and is smaller for a larger k (for first order, [R]=[R]0e-kt ). At every instant curve 3 lies below curve 2, so k3k2 and (B) is correct.\n The rate constant of a zero-order reaction has units of concentration per time, molL-1s-1 , not s-1 , so (C) is wrong.\n Thermal decomposition of HI on a gold surface is zero order (rate =k ), so it is an example of reaction 1, not reaction 2; (D) is wrong.\n Hence, the correct option is (B).",
       "images": [
         "https://app-content.cdn.examgoal.net/image/6y3zli1mnujin5v/e16fe9b4-0a85-434c-86d6-77643c0c69a2/38b50130-35c2-11f1-bedb-8be0f67d0034/file-6y3zli1mnujin5w.png"
       ]
@@ -5034,7 +5051,7 @@
       "year": 2026,
       "priority": 1,
       "priority_label": "Priority 1: Most Probable (2026)",
-      "q_text": "Consider the reaction aX → bY, for which the rate constant at 30°C is 1×10-3-1-1 . Which of the following statements are true?\nA. When concentration of ‘X’ is increased to four times, the rate of reaction becomes 16 times.\nB. The reaction is a second order reaction.\nC. The half-life period is independent of the concentration of X.\nD. Decomposition of N 2 O 5 is an example of the above reaction.\nE. vs time is valid for the above reaction.\nChoose the correct answer from the options given below:",
+      "q_text": "Consider the reaction aX → bY, for which the rate constant at 30°C is 1×10-3 mol-1 L s-1 . Which of the following statements are true?\nA. When concentration of ‘X’ is increased to four times, the rate of reaction becomes 16 times.\nB. The reaction is a second order reaction.\nC. The half-life period is independent of the concentration of X.\nD. Decomposition of N 2 O 5 is an example of the above reaction.\nE. log([R]0/[R]t) vs time is valid for the above reaction.\nChoose the correct answer from the options given below:",
       "options": [
         {
           "badge": "A",
@@ -5054,7 +5071,7 @@
         }
       ],
       "correct_ans": "",
-      "explanation": "The given rate constant is k=10-3-1-1 .\n Step 1: Determining the order of reaction \n The general unit of the rate constant is 1-n-1 , where n is the order of reaction. \nHere, the unit of k is -1-1 .\n So, 1-n=-1n=2 . \nHence, this is a second order reaction .\n Step 2: Expression for the rate \n The rate law for a second order reaction is: \n =k[A]2 \n Step 3: Effect of changing concentration \n If the concentration of A is made 4 times, that is, [A]=4[A] , then \n =k(4[A])2=16k[A]2 \nSo, the rate increases by 16 times. \nTherefore, statement (A) is correct.\n Step 4: Order of reaction \n As we found n=2 , the reaction is second order. \nSo, statement (B) is correct.\n Step 5: Half-life relation \n For a second order reaction, the half-life is inversely proportional to the initial concentration: \n t1/2=1k[A]0 \nHence, the half-life depends on concentration. \nSo, statement (C) is incorrect because it is true only for a first order reaction.\n Step 6: Example of reaction \n The decomposition of N2O5 is a first order reaction. \nThus, statement (D) is incorrect.\n Step 7: Graph type \n A straight-line graph of log[R]0[R]t versus t is valid only for first order reactions, not second order. \nTherefore, statement (E) is incorrect.\n Final Answer: The correct statements are (A) and (B).",
+      "explanation": "The given rate constant is k=10-3 M-1s-1 .\n Step 1: Determining the order of reaction \n The general unit of the rate constant is M^(1-n) s-1 , where n is the order of reaction. \nHere, the unit of k is M-1s-1 .\n So, 1-n=-1 => n=2 . \nHence, this is a second order reaction .\n Step 2: Expression for the rate \n The rate law for a second order reaction is: \n =k[A]2 \n Step 3: Effect of changing concentration \n If the concentration of A is made 4 times, that is, [A]=4[A] , then \n =k(4[A])2=16k[A]2 \nSo, the rate increases by 16 times. \nTherefore, statement (A) is correct.\n Step 4: Order of reaction \n As we found n=2 , the reaction is second order. \nSo, statement (B) is correct.\n Step 5: Half-life relation \n For a second order reaction, the half-life is inversely proportional to the initial concentration: \n t1/2=1k[A]0 \nHence, the half-life depends on concentration. \nSo, statement (C) is incorrect because it is true only for a first order reaction.\n Step 6: Example of reaction \n The decomposition of N2O5 is a first order reaction. \nThus, statement (D) is incorrect.\n Step 7: Graph type \n A straight-line graph of log[R]0[R]t versus t is valid only for first order reactions, not second order. \nTherefore, statement (E) is incorrect.\n Final Answer: The correct statements are (A) and (B).",
       "images": [
         "https://app-content.cdn.examgoal.net/image/6y3zli1mnrs64ia/a069aed0-503f-4843-ba58-78fbe5c1542a/b4cd0320-343d-11f1-93c2-0f4ef13920e5/file-6y3zli1mnrs64ib.png"
       ]
@@ -20346,7 +20363,7 @@
       "q_text": "The heat of combustion of solid benzoic acid at constant volume is -321.30kJ at 27C . The heat of combustion at constant pressure is (-321.30-xR)kJ , the value of x is __________.",
       "options": [],
       "correct_ans": "150",
-      "explanation": "The combustion of solid benzoic acid is\n C6H5COOH(s)+152O2(g)7CO2(g)+3H2O(l) \n Only the gases count in the change in moles:\n ng=7-152=-12 \n The heat of combustion at constant volume is U=-321.30 and that at constant pressure is H , with T=27=300 .\n H=U+ngRT=-321.30+(-12)×R×300=-321.30-150R \n The whole expression is in kJ, so R here stands for the gas constant expressed in -1-1 , and the coefficient of R is 3002=150 .\n Comparing with (-321.30-xR) gives x=150 .\n Hence, the answer is 150."
+      "explanation": "The combustion of solid benzoic acid is\n C6H5COOH(s)+152O2(g)7CO2(g)+3H2O(l) \n Only the gases count in the change in moles:\n ng=7-152=-12 \n The heat of combustion at constant volume is U=-321.30 and that at constant pressure is H , with T=27=300 .\n H=U+ngRT=-321.30+(-12)×R×300=-321.30-150R \n The whole expression is in kJ, so R here stands for the gas constant expressed in kJ K-1 mol-1 , and the coefficient of R is 3002=150 .\n Comparing with (-321.30-xR) gives x=150 .\n Hence, the answer is 150."
     },
     {
       "id": "pthree-moles-of-an-ideal-gas-are-compressed-isothermally-f-jee-main-chemistry-some-basic-concepts-of-chemistry-xhssotki4vhu9zsq",

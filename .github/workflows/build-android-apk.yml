@@ -1,0 +1,84 @@
+name: Build FocusFlow Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/build-android-apk.yml'
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode (defaults to run_number)'
+        required: false
+        default: ''
+      version_name:
+        description: 'Android versionName (e.g. 1.0.1)'
+        required: false
+        default: ''
+
+jobs:
+  build-apk:
+    name: Build & Release Kotlin APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Resolve version metadata
+        id: ver
+        shell: bash
+        run: |
+          CODE="${{ inputs.version_code }}"
+          if [ -z "$CODE" ]; then CODE="${{ github.run_number }}"; fi
+          NAME="${{ inputs.version_name }}"
+          if [ -z "$NAME" ]; then NAME="1.0.${{ github.run_number }}"; fi
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests and assemble Debug APK
+        working-directory: ./android-app
+        run: |
+          gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace -PAPP_VERSION_CODE=${{ steps.ver.outputs.code }} -PAPP_VERSION_NAME=${{ steps.ver.outputs.name }}
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/focusflow-jee-2027.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: focusflow-jee-2027-apk
+          path: android-app/app/build/outputs/apk/debug/focusflow-jee-2027.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release with APK
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/heads/main') || startsWith(github.ref, 'refs/heads/master')
+        with:
+          tag_name: android-v${{ steps.ver.outputs.name }}
+          name: "FocusFlow JEE 2027 Android v${{ steps.ver.outputs.name }}"
+          body: |
+            ### FocusFlow JEE 2027 — Kotlin Android App (v${{ steps.ver.outputs.name }} • code ${{ steps.ver.outputs.code }})
+            - Full sync with FocusFlow JEE 2027 web engine
+            - Native Settings (Server URL, Font Zoom, Keep Screen On, Fullscreen CBT)
+            - Website Remote Control & In-App Push APK Updater
+
+            Set `Latest Version Code = ${{ steps.ver.outputs.code }}` and `Version Name = ${{ steps.ver.outputs.name }}` in your website **Admin -> Push Android APK Update** panel to push this build to installed phones.
+          files: android-app/app/build/outputs/apk/debug/focusflow-jee-2027.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

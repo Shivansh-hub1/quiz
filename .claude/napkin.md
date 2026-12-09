@@ -29,3 +29,5 @@
    Do instead: Fall back to `os.tmpdir()` (`/tmp`) for local JSON writes when Supabase env vars are absent, and mirror attempts in client `localStorage` as backup.
 3. **[2026-12-08] Vite does not copy root HTML files like `jee-2027-plan-review.html` into `dist/`**
    Do instead: Keep the `vite.config.js` `closeBundle` copy step (or place static pages in `public/`) so `/jee-2027-plan-review.html` resolves in production.
+4. **[2026-12-09] Remote config, PIN lock, and Android APK CI live in `app-config.json` + `.github/workflows/build-android-apk.yml`**
+   Do instead: Strip `admin_pin` via `sanitizePublicConfig` before returning `/api/app-config`; keep local Windows Kotlin checks clearly labeled uncompiled until GitHub Actions (`ubuntu-latest`, JDK 17, Gradle 8.9) runs on push.

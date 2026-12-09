@@ -18,6 +18,37 @@ const attemptsPath = path.join(__dirname, 'user-attempts.json');
 const tmpAttemptsPath = path.join(os.tmpdir(), 'user-attempts.json');
 const bookmarksPath = path.join(__dirname, 'user-bookmarks.json');
 const tmpBookmarksPath = path.join(os.tmpdir(), 'user-bookmarks.json');
+const configPath = path.join(__dirname, 'app-config.json');
+const tmpConfigPath = path.join(os.tmpdir(), 'app-config.json');
+
+const DEFAULT_APP_CONFIG = {
+  target_score: 200,
+  target_percentile: 99.0,
+  exam_date: '2027-01-22',
+  maintenance_mode: false,
+  maintenance_message: 'Scheduled maintenance in progress. Please check back shortly.',
+  announcement_banner: '',
+  negative_marking: true,
+  feature_flags: {
+    daily: true,
+    chapter: true,
+    weekly: true,
+    mock: true,
+    mistakes: true,
+    progress: true,
+    analytics: true
+  },
+  android_update: {
+    latest_version_code: 1,
+    latest_version_name: '1.0.0',
+    min_supported_version_code: 1,
+    force_update: false,
+    apk_download_url: 'https://github.com/Shivansh-hub1/quiz/releases/latest/download/focusflow-jee-2027.apk',
+    release_notes: 'Initial Kotlin Android app synced with FocusFlow JEE 2027.'
+  },
+  admin_pin: '',
+  updated_at: null
+};
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || '';
@@ -304,30 +335,150 @@ async function saveBookmarkMap(map) {
   }
 }
 
+function normalizeAppConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    ...DEFAULT_APP_CONFIG,
+    ...src,
+    target_score: Math.max(40, Math.min(300, Number(src.target_score) || DEFAULT_APP_CONFIG.target_score)),
+    target_percentile: Math.max(50, Math.min(100, Number(src.target_percentile) || DEFAULT_APP_CONFIG.target_percentile)),
+    negative_marking: src.negative_marking !== false,
+    maintenance_mode: Boolean(src.maintenance_mode),
+    feature_flags: {
+      ...DEFAULT_APP_CONFIG.feature_flags,
+      ...(src.feature_flags && typeof src.feature_flags === 'object' ? src.feature_flags : {})
+    },
+    android_update: (() => {
+      const au = src.android_update && typeof src.android_update === 'object' ? src.android_update : {};
+      return {
+        ...DEFAULT_APP_CONFIG.android_update,
+        ...au,
+        latest_version_code: Math.max(1, parseInt(au.latest_version_code, 10) || 1),
+        min_supported_version_code: Math.max(1, parseInt(au.min_supported_version_code, 10) || 1),
+        force_update: Boolean(au.force_update)
+      };
+    })(),
+    admin_pin: typeof src.admin_pin === 'string' ? src.admin_pin : ''
+  };
+}
+
+function sanitizePublicConfig(cfg) {
+  const { admin_pin, ...rest } = normalizeAppConfig(cfg);
+  return rest;
+}
+
+function getActiveAdminPin(cfg) {
+  return String(process.env.ADMIN_PIN || cfg?.admin_pin || '').trim();
+}
+
+let appConfigMemory = null;
+async function getAppConfig() {
+  const remote = await sbReadJson('app-config.json', null);
+  if (remote && typeof remote === 'object') {
+    appConfigMemory = normalizeAppConfig(remote);
+    return appConfigMemory;
+  }
+  const local = readJsonLocal(configPath, tmpConfigPath, null);
+  if (local && typeof local === 'object') {
+    appConfigMemory = normalizeAppConfig(local);
+    return appConfigMemory;
+  }
+  return normalizeAppConfig(appConfigMemory || DEFAULT_APP_CONFIG);
+}
+
+async function saveAppConfig(nextCfg) {
+  const normalized = normalizeAppConfig(nextCfg);
+  appConfigMemory = normalized;
+  await sbWriteJson('app-config.json', normalized);
+  if (!useSupabase() || !process.env.VERCEL) {
+    writeJsonSafe(configPath, tmpConfigPath, normalized);
+  }
+  return normalized;
+}
+
+async function requireAdminPin(req, res, next) {
+  const cfg = await getAppConfig();
+  const activePin = getActiveAdminPin(cfg);
+  if (!activePin) return next();
+  const provided = String(req.headers['x-admin-pin'] || '').trim();
+  if (provided && provided === activePin) return next();
+  return res.status(401).json({ success: false, pin_required: true, error: 'Admin PIN required or invalid' });
+}
+
+const MARKS_PERCENTILE_CURVE = [
+  [300, 100.0], [280, 99.98], [250, 99.9], [220, 99.7], [190, 99.3],
+  [170, 98.8], [150, 98.0], [130, 96.8], [110, 95.0], [90, 92.0],
+  [70, 87.0], [50, 78.0], [30, 62.0], [10, 40.0], [0, 25.0], [-75, 1.0]
+];
+
+function estimateJeePercentile(score, maxMarks) {
+  if (!maxMarks || maxMarks <= 0) return { normalized_300: 0, estimated_percentile: 0 };
+  const normalized = Math.max(-75, Math.min(300, Math.round((Number(score || 0) / maxMarks) * 300)));
+  let pct = 1.0;
+  for (let i = 0; i < MARKS_PERCENTILE_CURVE.length - 1; i++) {
+    const [hiM, hiP] = MARKS_PERCENTILE_CURVE[i];
+    const [loM, loP] = MARKS_PERCENTILE_CURVE[i + 1];
+    if (normalized >= loM) {
+      const ratio = hiM === loM ? 0 : (normalized - loM) / (hiM - loM);
+      pct = loP + ratio * (hiP - loP);
+      break;
+    }
+  }
+  return { normalized_300: normalized, estimated_percentile: Math.round(pct * 100) / 100 };
+}
+
 function getMistakesFromAttempts(attempts, questionMap) {
-  const latestById = new Map();
-  // Attempts are newest-first, so first occurrence per q.id is latest status.
-  for (const att of attempts) {
+  const historyById = new Map();
+  // Walk oldest-to-newest so we track spaced-repetition redemption streaks accurately.
+  for (const att of [...attempts].reverse()) {
     for (const d of att.details || []) {
-      if (!d?.id || latestById.has(d.id)) continue;
-      if (d.status === 'correct' || d.status === 'wrong') {
-        latestById.set(d.id, { detail: d, date: att.date, quiz_title: att.quiz_title });
+      if (!d?.id || (d.status !== 'correct' && d.status !== 'wrong')) continue;
+      const cur = historyById.get(d.id) || {
+        detail: d, wrongCount: 0, streak: 0, lastWrongDate: null, lastCorrectDate: null, lastAttemptDate: att.date, quizTitle: att.quiz_title
+      };
+      cur.detail = d;
+      cur.lastAttemptDate = att.date;
+      cur.quizTitle = att.quiz_title;
+      if (d.status === 'wrong') {
+        cur.wrongCount += 1;
+        cur.streak = 0;
+        cur.lastWrongDate = att.date;
+      } else if (cur.wrongCount > 0) {
+        cur.streak += 1;
+        cur.lastCorrectDate = att.date;
       }
+      historyById.set(d.id, cur);
     }
   }
+  const now = Date.now();
   const mistakes = [];
-  for (const [id, entry] of latestById.entries()) {
-    if (entry.detail.status === 'wrong') {
-      const baseQ = questionMap.get(id) || entry.detail;
-      mistakes.push({
-        question: baseQ,
-        last_user_ans: entry.detail.user_ans,
-        last_attempt_date: entry.date,
-        quiz_title: entry.quiz_title
-      });
+  const redeemed = [];
+  for (const [id, st] of historyById.entries()) {
+    if (st.wrongCount === 0) continue;
+    const baseQ = questionMap.get(id) || st.detail;
+    if (st.streak >= 2) {
+      redeemed.push({ id, question: baseQ, wrong_count: st.wrongCount, redeemed_at: st.lastCorrectDate });
+      continue;
     }
+    const nextReviewMs = st.streak === 1 && st.lastCorrectDate
+      ? new Date(st.lastCorrectDate).getTime() + 3 * 86400000
+      : null;
+    const isDue = st.streak === 0 || (nextReviewMs !== null && now >= nextReviewMs);
+    mistakes.push({
+      question: baseQ,
+      last_user_ans: st.detail.user_ans,
+      last_attempt_date: st.lastAttemptDate,
+      quiz_title: st.quizTitle,
+      wrong_count: st.wrongCount,
+      redemption_streak: st.streak,
+      required_streak: 2,
+      next_review_at: nextReviewMs ? new Date(nextReviewMs).toISOString() : null,
+      is_due: isDue,
+      due_label: st.streak === 0 ? 'Unresolved • Due Now' : (isDue ? '3d Check Due' : '3d Cooldown')
+    });
   }
-  return mistakes;
+  mistakes.sort((a, b) => Number(b.is_due) - Number(a.is_due) || new Date(b.last_attempt_date) - new Date(a.last_attempt_date));
+  return { mistakes, redeemed };
 }
 
 function computeStreakStats(attempts) {
@@ -559,7 +710,8 @@ app.get('/api/bookmarks', async (req, res) => {
     .filter(entry => entry.question)
     .sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
 
-  const mistakes = getMistakesFromAttempts(attempts, questionMap).map(m => ({
+  const { mistakes: rawMistakes, redeemed } = getMistakesFromAttempts(attempts, questionMap);
+  const mistakes = rawMistakes.map(m => ({
     ...m,
     meta: bookmarkMap[m.question.id] || { q_id: m.question.id, bookmarked: false, tag: '', note: '' }
   }));
@@ -569,6 +721,9 @@ app.get('/api/bookmarks', async (req, res) => {
     db_mode: useSupabase() ? 'supabase' : 'local',
     bookmarks,
     mistakes,
+    due_count: mistakes.filter(m => m.is_due).length,
+    redeemed_count: redeemed.length,
+    redeemed: redeemed.slice(0, 20),
     tags: bookmarkMap
   });
 });
@@ -608,9 +763,15 @@ app.get('/api/quiz/mistakes', async (req, res) => {
   ]);
   const questionMap = new Map(allQuestions.map(q => [q.id, q]));
 
+  const { mistakes: activeMistakes, redeemed } = getMistakesFromAttempts(attempts, questionMap);
   const byId = new Map();
+  if (mode === 'due') {
+    for (const m of activeMistakes) {
+      if (m.is_due) byId.set(m.question.id, m.question);
+    }
+  }
   if (mode === 'all' || mode === 'mistakes') {
-    for (const m of getMistakesFromAttempts(attempts, questionMap)) {
+    for (const m of activeMistakes) {
       byId.set(m.question.id, m.question);
     }
   }
@@ -633,9 +794,13 @@ app.get('/api/quiz/mistakes', async (req, res) => {
 
   res.json({
     success: true,
-    quiz_title: `Mistake & Bookmark Reattempt (${questions.length} Qs)`,
+    quiz_title: mode === 'due'
+      ? `Spaced-Repetition Due Queue (${questions.length} Qs)`
+      : `Mistake & Bookmark Reattempt (${questions.length} Qs)`,
     duration_minutes: Math.max(10, Math.ceil(questions.length * 1.5)),
     total_questions: questions.length,
+    due_count: activeMistakes.filter(m => m.is_due).length,
+    redeemed_count: redeemed.length,
     questions
   });
 });
@@ -646,6 +811,9 @@ app.post('/api/submit-test', async (req, res) => {
   if (!questions || !Array.isArray(questions)) {
     return res.status(400).json({ success: false, error: 'Questions array is required' });
   }
+
+  const appConfig = await getAppConfig();
+  const wrongDelta = appConfig.negative_marking === false ? 0 : -1;
 
   let totalCorrect = 0;
   let totalWrong = 0;
@@ -698,10 +866,10 @@ app.post('/api/submit-test', async (req, res) => {
     } else {
       status = 'wrong';
       totalWrong += 1;
-      qScore = -1;
-      score -= 1;
+      qScore = wrongDelta;
+      score += wrongDelta;
       subjectBreakdown[subj].wrong += 1;
-      subjectBreakdown[subj].score -= 1;
+      subjectBreakdown[subj].score += wrongDelta;
       chapterBreakdown[ch].wrong += 1;
     }
 
@@ -734,6 +902,8 @@ app.post('/api/submit-test', async (req, res) => {
     return c.wrong > c.correct || (gradable >= 2 && c.correct === 0 && c.wrong > 0);
   });
 
+  const maxMarks = questions.length * 4;
+  const pctBand = estimateJeePercentile(score, maxMarks);
   const attemptData = {
     id: 'att_' + Date.now(),
     date: new Date().toISOString(),
@@ -741,7 +911,11 @@ app.post('/api/submit-test', async (req, res) => {
     total_questions: questions.length,
     time_spent_seconds: time_spent_seconds || 0,
     score: score,
-    max_marks: questions.length * 4,
+    max_marks: maxMarks,
+    normalized_300: pctBand.normalized_300,
+    estimated_percentile: pctBand.estimated_percentile,
+    target_score: appConfig.target_score,
+    negative_marking: appConfig.negative_marking !== false,
     accuracy_percent: accuracy,
     correct_count: totalCorrect,
     wrong_count: totalWrong,
@@ -761,7 +935,7 @@ app.post('/api/submit-test', async (req, res) => {
 });
 
 app.get('/api/analytics', async (req, res) => {
-  const [attempts, bookmarkMap] = await Promise.all([getAttempts(), getBookmarkMap()]);
+  const [attempts, bookmarkMap, appConfig] = await Promise.all([getAttempts(), getBookmarkMap(), getAppConfig()]);
   
   let totalTests = attempts.length;
   let totalQuestionsSolved = 0;
@@ -775,10 +949,24 @@ app.get('/api/analytics', async (req, res) => {
     Maths: { correct: 0, wrong: 0, score: 0, total: 0 }
   };
 
+  const scoreTrend = [];
   attempts.forEach(att => {
     totalQuestionsSolved += att.total_questions;
     totalCorrect += att.correct_count;
     totalScore += att.score;
+    const est = estimateJeePercentile(att.score, att.max_marks || (att.total_questions * 4));
+    if (scoreTrend.length < 10) {
+      scoreTrend.push({
+        id: att.id,
+        date: att.date,
+        quiz_title: att.quiz_title,
+        score: att.score,
+        max_marks: att.max_marks || (att.total_questions * 4),
+        normalized_300: att.normalized_300 ?? est.normalized_300,
+        estimated_percentile: att.estimated_percentile ?? est.estimated_percentile,
+        accuracy_percent: att.accuracy_percent || 0
+      });
+    }
     if (att.weak_chapters) {
       att.weak_chapters.forEach(ch => {
         weakChapterCounts[ch] = (weakChapterCounts[ch] || 0) + 1;
@@ -804,6 +992,13 @@ app.get('/api/analytics', async (req, res) => {
     ? Math.round((totalCorrect / totalQuestionsSolved) * 100)
     : 0;
   const { streak_days, questions_today } = computeStreakStats(attempts);
+  const avgNorm300 = scoreTrend.length > 0
+    ? Math.round(scoreTrend.reduce((s, t) => s + t.normalized_300, 0) / scoreTrend.length)
+    : 0;
+  const bestNorm300 = scoreTrend.length > 0
+    ? Math.max(...scoreTrend.map(t => t.normalized_300))
+    : 0;
+  const projected = scoreTrend.length > 0 ? estimateJeePercentile(avgNorm300, 300) : { normalized_300: 0, estimated_percentile: 0 };
 
   res.json({
     success: true,
@@ -816,8 +1011,15 @@ app.get('/api/analytics', async (req, res) => {
       streak_days,
       questions_today,
       error_tag_counts: errorTagCounts,
-      subject_totals: subjectTotals
+      subject_totals: subjectTotals,
+      avg_normalized_300: avgNorm300,
+      best_normalized_300: bestNorm300,
+      projected_percentile: projected.estimated_percentile,
+      target_score: appConfig.target_score,
+      target_percentile: appConfig.target_percentile,
+      exam_date: appConfig.exam_date
     },
+    score_trend: scoreTrend,
     attempt_ids: attempts.map(a => a.id),
     recent_attempts: attempts.slice(0, 10)
   });
@@ -885,7 +1087,73 @@ app.get('/api/progress', async (req, res) => {
   });
 });
 
-// 3. ADMIN PANEL APIS
+// 2B. REMOTE APP CONFIG & PUSH UPDATES API
+app.get('/api/app-config', async (req, res) => {
+  const cfg = await getAppConfig();
+  res.json({
+    success: true,
+    db_mode: useSupabase() ? 'supabase' : 'local',
+    pin_required: Boolean(getActiveAdminPin(cfg)),
+    pin_env_locked: Boolean(process.env.ADMIN_PIN),
+    config: sanitizePublicConfig(cfg)
+  });
+});
+
+// 3. ADMIN PANEL APIS (PIN-protected when ADMIN_PIN or config.admin_pin is set)
+app.post('/api/admin/verify-pin', async (req, res) => {
+  const cfg = await getAppConfig();
+  const activePin = getActiveAdminPin(cfg);
+  if (!activePin) return res.json({ success: true, valid: true, pin_required: false });
+  const provided = String(req.body?.pin || '').trim();
+  if (provided && provided === activePin) {
+    return res.json({ success: true, valid: true, pin_required: true });
+  }
+  return res.status(401).json({ success: false, valid: false, pin_required: true, error: 'Invalid Admin PIN' });
+});
+
+app.use('/api/admin', requireAdminPin);
+
+app.get('/api/admin/app-config', async (req, res) => {
+  const cfg = await getAppConfig();
+  res.json({
+    success: true,
+    db_mode: useSupabase() ? 'supabase' : 'local',
+    pin_required: Boolean(getActiveAdminPin(cfg)),
+    pin_env_locked: Boolean(process.env.ADMIN_PIN),
+    config: sanitizePublicConfig(cfg)
+  });
+});
+
+app.post('/api/admin/app-config', async (req, res) => {
+  const current = await getAppConfig();
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const nextRaw = {
+    ...current,
+    ...body,
+    feature_flags: {
+      ...current.feature_flags,
+      ...(body.feature_flags && typeof body.feature_flags === 'object' ? body.feature_flags : {})
+    },
+    android_update: {
+      ...current.android_update,
+      ...(body.android_update && typeof body.android_update === 'object' ? body.android_update : {})
+    },
+    updated_at: new Date().toISOString()
+  };
+  if (typeof body.new_admin_pin === 'string' && !process.env.ADMIN_PIN) {
+    nextRaw.admin_pin = body.new_admin_pin.trim();
+  }
+  delete nextRaw.new_admin_pin;
+  const saved = await saveAppConfig(nextRaw);
+  res.json({
+    success: true,
+    db_mode: useSupabase() ? 'supabase' : 'local',
+    pin_required: Boolean(getActiveAdminPin(saved)),
+    pin_env_locked: Boolean(process.env.ADMIN_PIN),
+    config: sanitizePublicConfig(saved)
+  });
+});
+
 app.get('/api/admin/system-stats', async (req, res) => {
   const [allQuestions, attempts, bookmarkMap] = await Promise.all([
     getMergedQuestions(),

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FocusFlowJEE" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/ff_emerald</item>
+        <item name="colorOnPrimary">@color/ff_bg</item>
+        <item name="colorSurface">@color/ff_surface</item>
+        <item name="android:windowBackground">@color/ff_bg</item>
+        <item name="android:statusBarColor">@color/ff_surface</item>
+        <item name="android:navigationBarColor">@color/ff_bg</item>
+    </style>
+</resources>
