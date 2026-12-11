@@ -305,6 +305,20 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
         if (req.url.startsWith('/auth/v1/.well-known/jwks.json')) {
           return res.end(JSON.stringify({ keys: [jwkPub] }));
         }
+        if (req.url.startsWith('/auth/v1/user') && req.method === 'GET') {
+          const auth = String(req.headers.authorization || '');
+          const tok = auth.slice(7);
+          let payload = {};
+          try {
+            payload = JSON.parse(Buffer.from(tok.split('.')[1] || 'e30', 'base64url').toString('utf8'));
+          } catch {}
+          const found = Array.from(usersDb.values()).find(x => x.id === payload.sub);
+          if (!found) {
+            res.statusCode = 401;
+            return res.end(JSON.stringify({ message: 'Invalid token' }));
+          }
+          return res.end(JSON.stringify(found));
+        }
         if (req.url.startsWith('/auth/v1/admin/users') && req.method === 'POST') {
           const parsed = JSON.parse(body || '{}');
           if (usersDb.has(parsed.email)) {
@@ -413,6 +427,21 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
       const refB = await request(port, 'POST', '/api/auth/refresh', { refresh_token: suB.body.session.refresh_token });
       assert.strictEqual(refB.status, 200);
       assert(refB.body.session.access_token);
+
+      // Verify sanitized SUPABASE_URL with trailing subpath & JWKS -> /auth/v1/user verification fallback
+      process.env.SUPABASE_URL = ` "http://127.0.0.1:${sbPort}/auth/v1" `;
+      process.env.SUPABASE_JWKS_URL = `http://127.0.0.1:${sbPort}/bad-jwks`;
+      const freshJwt = signEs256Jwt({ sub: 'usr_1_abcd', email: 'alice@jee.in', user_metadata: { name: 'Alice' }, exp: Math.floor(Date.now() / 1000) + 3600 }, privPem, 'unknown-kid');
+      const fallbackMe = await request(port, 'GET', '/api/auth/me', null, { Authorization: `Bearer ${freshJwt}` });
+      assert.strictEqual(fallbackMe.status, 200, 'Should verify valid token via /auth/v1/user when JWKS misses');
+      assert.strictEqual(fallbackMe.body.user.email, 'alice@jee.in');
+
+      // Reconstructed MathJax assertions (zero omitted option placeholders + einzwhfkdptoha82 fixed)
+      const qBankRaw = JSON.parse(fs.readFileSync(path.join(__dirname, 'jee-main-question-bank.json'), 'utf8')).questions;
+      const omittedOpts = qBankRaw.filter(q => (q.options || []).some(o => /Image \/ structure omitted/i.test(String(o?.text || ''))));
+      assert.strictEqual(omittedOpts.length, 0, 'Zero omitted option placeholders should remain');
+      const qTrigSys = qBankRaw.find(q => q.id.includes('einzwhfkdptoha82'));
+      assert(qTrigSys && qTrigSys.q_text.includes('\\cos 3\\theta') && qTrigSys.options[0].text === '$\\pi$', 'Matrices Q3 system & options should be reconstructed as LaTeX');
     } finally {
       Object.entries(prevEnv).forEach(([k, v]) => {
         if (v === undefined) delete process.env[k];

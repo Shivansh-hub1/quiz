@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import katex from 'katex';
 import { 
   Clock, BookOpen, CheckCircle2, XCircle, AlertCircle, 
   BarChart2, Play, ChevronRight, Pause, RotateCcw, Award, 
@@ -93,7 +94,7 @@ function encodeMathMarkup(text) {
   return s;
 }
 
-const MathText = ({ text }) => {
+const PlainMathText = ({ text }) => {
   const encoded = encodeMathMarkup(text);
   const parts = encoded.split(/(\uE000[^\uE002]+\uE002|\uE001[^\uE002]+\uE002)/g);
   return (
@@ -109,6 +110,36 @@ const MathText = ({ text }) => {
       })}
     </>
   );
+};
+
+const MathText = ({ text }) => {
+  const raw = String(text || '');
+  if (!raw) return null;
+  if (!raw.includes('$')) return <PlainMathText text={raw} />;
+
+  const nodes = [];
+  const mathRx = /(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$|(?<!\\)\$([^$\n]+?)(?<!\\)\$/g;
+  let lastIdx = 0;
+  let match;
+  let key = 0;
+  while ((match = mathRx.exec(raw)) !== null) {
+    if (match.index > lastIdx) {
+      nodes.push(<PlainMathText key={`p-${key++}`} text={raw.slice(lastIdx, match.index)} />);
+    }
+    const isDisplay = match[1] !== undefined;
+    const expr = (isDisplay ? match[1] : match[2]).trim();
+    const html = katex.renderToString(expr, { displayMode: isDisplay, throwOnError: false, strict: false });
+    if (isDisplay) {
+      nodes.push(<div key={`m-${key++}`} className="katex-display" dangerouslySetInnerHTML={{ __html: html }} />);
+    } else {
+      nodes.push(<span key={`m-${key++}`} className="inline align-baseline" dangerouslySetInnerHTML={{ __html: html }} />);
+    }
+    lastIdx = mathRx.lastIndex;
+  }
+  if (lastIdx < raw.length) {
+    nodes.push(<PlainMathText key={`p-${key++}`} text={raw.slice(lastIdx)} />);
+  }
+  return <>{nodes}</>;
 };
 
 const DiagramImg = ({ src, alt, className = '' }) => {
@@ -136,6 +167,34 @@ const QuestionImages = ({ images }) => {
   );
 };
 
+function splitTableCells(row) {
+  const trimmed = row.replace(/^\|/, '').replace(/\|$/, '');
+  const cells = [];
+  let cur = '';
+  let inMath = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\' && trimmed[i + 1] === '|') {
+      cur += '|';
+      i++;
+      continue;
+    }
+    if (ch === '$' && trimmed[i - 1] !== '\\') {
+      inMath = !inMath;
+      cur += ch;
+      continue;
+    }
+    if (ch === '|' && !inMath) {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
 const QuestionText = ({ text, className = '' }) => {
   const lines = String(text || '').split('\n');
   const blocks = [];
@@ -148,7 +207,7 @@ const QuestionText = ({ text, className = '' }) => {
         i++;
       }
       const rows = tbl
-        .map(row => row.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim()))
+        .map(splitTableCells)
         .filter(cells => !cells.every(c => /^-{2,}$/.test(c)));
       if (rows.length >= 2) {
         blocks.push({ type: 'table', header: rows[0], body: rows.slice(1) });
@@ -157,7 +216,11 @@ const QuestionText = ({ text, className = '' }) => {
       blocks.push({ type: 'text', value: tbl.join('\n') });
     } else {
       const txt = [];
-      while (i < lines.length && !lines[i].trim().startsWith('|')) {
+      let inDisplayMath = false;
+      while (i < lines.length && (inDisplayMath || !lines[i].trim().startsWith('|'))) {
+        if ((lines[i].match(/(?<!\\)\$\$/g) || []).length % 2 === 1) {
+          inDisplayMath = !inDisplayMath;
+        }
         txt.push(lines[i]);
         i++;
       }
@@ -437,15 +500,16 @@ export default function App() {
     setAuthBusy(true);
     try {
       const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      const email = authForm.email.trim().toLowerCase();
       const body = authMode === 'signup'
-        ? { name: authForm.name, email: authForm.email, password: authForm.password }
-        : { email: authForm.email, password: authForm.password };
+        ? { name: authForm.name.trim(), email, password: authForm.password }
+        : { email, password: authForm.password };
       const res = await fetchWithTimeout(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       }, 10000);
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
         setAuthError(data.error || 'Authentication failed');
         return;
@@ -460,10 +524,19 @@ export default function App() {
       setAuthForm({ name: '', email: '', password: '' });
       const guestSummary = getGuestDataSummary();
       const shouldMerge = mergeGuestOnLogin && (guestSummary.attemptsCount > 0 || guestSummary.bookmarksCount > 0);
-      await syncAccountBulk({ mergeGuest: shouldMerge });
+      let syncWarning = '';
+      try {
+        await syncAccountBulk({ mergeGuest: shouldMerge });
+      } catch (syncErr) {
+        syncWarning = syncErr?.message || 'Cloud sync queued and will retry automatically.';
+      }
       setPendingSyncCount(getPendingSyncCount());
       await Promise.all([fetchAnalytics(), fetchProgress(), fetchBookmarks()]);
-      setShowAuthModal(false);
+      if (syncWarning) {
+        setSyncMessage(`Signed in cleanly. (${syncWarning})`);
+      } else {
+        setShowAuthModal(false);
+      }
     } catch (err) {
       setAuthError(err?.message || 'Unable to connect to authentication server');
     } finally {
@@ -638,6 +711,7 @@ export default function App() {
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
       const res = await authFetchWithTimeout('/api/progress');
+      if (res.status === 401 && !getAuthSession()) setAuthUser(null);
       const data = await res.json();
       if (res.ok && data.success) {
         setIsOffline(false);
@@ -654,6 +728,7 @@ export default function App() {
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
       const res = await authFetchWithTimeout('/api/bookmarks');
+      if (res.status === 401 && !getAuthSession()) setAuthUser(null);
       const data = await res.json();
       if (res.ok && data.success) {
         setIsOffline(false);

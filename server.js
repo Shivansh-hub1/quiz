@@ -41,12 +41,36 @@ const configPath = path.join(__dirname, 'app-config.json');
 const tmpConfigPath = path.join(os.tmpdir(), 'app-config.json');
 
 const SB_BUCKET = 'quiz-db';
-const getSbUrl = () => (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
-const getSbSecret = () => process.env.SUPABASE_SECRET_KEY || '';
-const getSbPubKey = () => process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
-const getSbJwksUrl = () => process.env.SUPABASE_JWKS_URL || (getSbUrl() ? `${getSbUrl()}/auth/v1/.well-known/jwks.json` : '');
+const cleanEnv = (v) => String(v || '').trim().replace(/^['"]|['"]$/g, '');
+const getSbUrl = () => {
+  const raw = cleanEnv(process.env.SUPABASE_URL).replace(/\/+$/, '');
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    if (u.pathname && u.pathname !== '/') return u.origin;
+    return raw;
+  } catch {
+    return raw.replace(/\/(auth|storage|rest)\/v1.*$/i, '').replace(/\/+$/, '');
+  }
+};
+const getSbSecret = () => cleanEnv(process.env.SUPABASE_SECRET_KEY);
+const getSbPubKey = () => cleanEnv(process.env.SUPABASE_PUBLISHABLE_KEY) || getSbSecret();
+const getSbJwksUrl = () => {
+  const explicit = cleanEnv(process.env.SUPABASE_JWKS_URL);
+  if (/^https?:\/\/.+/i.test(explicit)) return explicit;
+  return getSbUrl() ? `${getSbUrl()}/auth/v1/.well-known/jwks.json` : '';
+};
 const useSupabase = () => Boolean(getSbUrl() && getSbSecret() && process.env.DISABLE_REMOTE_DB !== '1');
 const useRemoteAuth = () => Boolean(getSbUrl() && (getSbPubKey() || getSbSecret()));
+
+async function parseJsonSafe(res) {
+  try {
+    const text = await res.text();
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
+  }
+}
 
 let sbBucketPromise = null;
 async function sbEnsureBucket() {
@@ -118,33 +142,59 @@ async function getJwkByKid(jwksUrl, kid, forceRefresh = false) {
   return match;
 }
 
-async function verifySupabaseJwt(token) {
-  const parts = String(token || '').split('.');
-  if (parts.length !== 3) return null;
+const tokenVerifyCache = new Map();
+async function verifyViaSupabaseUserApi(token, expSec) {
+  if (!useRemoteAuth()) return null;
+  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
+  const cached = tokenVerifyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.user;
   try {
-    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
-    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-    if (!['ES256', 'RS256'].includes(header?.alg)) return null;
-    if (typeof payload?.sub !== 'string' || !/^[a-zA-Z0-9_-]{4,64}$/.test(payload.sub)) return null;
-    if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) return null;
-
-    const jwksUrl = getSbJwksUrl();
-    if (!jwksUrl) return null;
-    const jwk = await getJwkByKid(jwksUrl, header.kid);
-    if (!jwk) return null;
-
-    const pubKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
-    const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`);
-    const sigBuf = Buffer.from(parts[2], 'base64url');
-    const verifyTarget = header.alg === 'ES256' ? { key: pubKey, dsaEncoding: 'ieee-p1363' } : pubKey;
-    if (!crypto.verify('sha256', signingInput, verifyTarget, sigBuf)) return null;
-
-    const email = payload.email || '';
-    const name = payload.user_metadata?.name || (email ? email.split('@')[0] : 'Student');
-    return { id: payload.sub, email, name };
+    const res = await fetch(`${getSbUrl()}/auth/v1/user`, {
+      headers: { apikey: getSbPubKey(), Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) return null;
+    const u = formatAuthUser(await parseJsonSafe(res));
+    if (!u) return null;
+    const expMs = typeof expSec === 'number' ? expSec * 1000 : Date.now() + 60000;
+    tokenVerifyCache.set(cacheKey, { user: u, expiresAt: Math.min(expMs, Date.now() + 60000) });
+    return u;
   } catch {
     return null;
   }
+}
+
+async function verifySupabaseJwt(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return null;
+  let header = null;
+  let payload = null;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof payload?.sub !== 'string' || !/^[a-zA-Z0-9_-]{4,64}$/.test(payload.sub)) return null;
+  if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) return null;
+
+  try {
+    if (['ES256', 'RS256'].includes(header?.alg)) {
+      const jwksUrl = getSbJwksUrl();
+      const jwk = jwksUrl ? await getJwkByKid(jwksUrl, header.kid) : null;
+      if (jwk) {
+        const pubKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+        const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`);
+        const sigBuf = Buffer.from(parts[2], 'base64url');
+        const verifyTarget = header.alg === 'ES256' ? { key: pubKey, dsaEncoding: 'ieee-p1363' } : pubKey;
+        if (crypto.verify('sha256', signingInput, verifyTarget, sigBuf)) {
+          const email = payload.email || '';
+          const name = payload.user_metadata?.name || (email ? email.split('@')[0] : 'Student');
+          return { id: payload.sub, email, name };
+        }
+      }
+    }
+  } catch {}
+  return verifyViaSupabaseUserApi(token, payload?.exp);
 }
 
 async function resolveOptionalAuth(req, res, next) {
@@ -438,22 +488,27 @@ app.post('/api/auth/signup', async (req, res) => {
         },
         body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { name } })
       });
-      if (!createRes.ok) {
-        const errBody = await createRes.json().catch(() => ({}));
-        const msg = errBody?.msg || errBody?.message || errBody?.error_description || 'Could not create account.';
-        const status = /already|exists|registered/i.test(msg) ? 409 : createRes.status;
-        return res.status(status).json({ success: false, error: msg });
+      if (createRes.ok) {
+        const loginRes = await fetch(`${getSbUrl()}/auth/v1/token?grant_type=password`, {
+          method: 'POST',
+          headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const loginData = await parseJsonSafe(loginRes);
+        if (!loginRes.ok || !loginData?.access_token) {
+          return res.status(loginRes.status || 400).json({ success: false, error: loginData?.error_description || loginData?.msg || 'Signup succeeded but login failed.' });
+        }
+        return res.json({ success: true, ...formatSessionResponse(loginData) });
       }
-      const loginRes = await fetch(`${getSbUrl()}/auth/v1/token?grant_type=password`, {
-        method: 'POST',
-        headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      const loginData = await loginRes.json();
-      if (!loginRes.ok) {
-        return res.status(loginRes.status).json({ success: false, error: loginData?.error_description || loginData?.msg || 'Signup succeeded but login failed.' });
+      const errBody = await parseJsonSafe(createRes);
+      const msg = errBody?.msg || errBody?.message || errBody?.error_description || '';
+      if (/already|exists|registered/i.test(msg) || createRes.status === 409 || createRes.status === 422) {
+        return res.status(/already|exists|registered/i.test(msg) ? 409 : createRes.status).json({
+          success: false,
+          error: msg || 'Account already exists or invalid credentials.'
+        });
       }
-      return res.json({ success: true, ...formatSessionResponse(loginData) });
+      // Fall through to standard /auth/v1/signup if admin endpoint is restricted/unavailable
     }
 
     const signRes = await fetch(`${getSbUrl()}/auth/v1/signup`, {
@@ -461,9 +516,9 @@ app.post('/api/auth/signup', async (req, res) => {
       headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, data: { name } })
     });
-    const signData = await signRes.json();
+    const signData = await parseJsonSafe(signRes);
     if (!signRes.ok) {
-      return res.status(signRes.status).json({ success: false, error: signData?.msg || signData?.error_description || 'Signup failed.' });
+      return res.status(signRes.status).json({ success: false, error: signData?.msg || signData?.error_description || signData?.message || 'Signup failed.' });
     }
     if (!signData.access_token) {
       return res.status(202).json({ success: true, confirmation_required: true, message: 'Check your email to confirm your account, then sign in.' });
@@ -489,9 +544,12 @@ app.post('/api/auth/login', async (req, res) => {
       headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
     });
-    const data = await loginRes.json();
-    if (!loginRes.ok) {
-      return res.status(401).json({ success: false, error: data?.error_description || data?.msg || 'Invalid email or password.' });
+    const data = await parseJsonSafe(loginRes);
+    if (!loginRes.ok || !data?.access_token) {
+      return res.status(loginRes.status >= 400 && loginRes.status < 500 ? 401 : 502).json({
+        success: false,
+        error: data?.error_description || data?.msg || data?.message || 'Invalid email or password.'
+      });
     }
     return res.json({ success: true, ...formatSessionResponse(data) });
   } catch {
@@ -513,9 +571,12 @@ app.post('/api/auth/refresh', async (req, res) => {
       headers: { apikey: getSbPubKey(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: refreshToken })
     });
-    const data = await r.json();
-    if (!r.ok) {
-      return res.status(401).json({ success: false, error: data?.error_description || 'Refresh token invalid.' });
+    const data = await parseJsonSafe(r);
+    if (!r.ok || !data?.access_token) {
+      return res.status(r.status >= 400 && r.status < 500 ? 401 : 502).json({
+        success: false,
+        error: data?.error_description || data?.msg || 'Refresh token invalid.'
+      });
     }
     return res.json({ success: true, ...formatSessionResponse(data) });
   } catch {

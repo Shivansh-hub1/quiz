@@ -19,14 +19,14 @@
    Do instead: Keep `CHAPTER_ALIASES` / `resolveChapter` in `server.js` as the single source of truth shared across `/api/chapters`, `/api/quiz/*`, and `/api/progress`.
 2. **[2026-12-08] 198 numerical questions in the bank had `options: []` and `correct_ans: ""`**
    Do instead: Re-run `scripts/repair-question-bank.js` if updating the scraped bank so tabular Match Lists, A–D option order, and solution-derived `correct_ans` stay clean; keep `ungraded` handling in `/api/submit-test` for the remaining unresolvable items.
-3. **[2026-12-08] Match List and table stems use Markdown `| col |` blocks inside `q_text`**
-   Do instead: Always render `q.q_text`, options, and explanations through `QuestionText` / `MathText` in `src/App.jsx` so tables, powers, and subscripts render cleanly.
+3. **[2026-12-11] Source bank (`jee-main-question-bank.json`) uses `$...$` / `$$...$$` LaTeX reconstructed from MathJax 3 SVG AST (`scripts/repair-mathjax-equations.js`)**
+   Do instead: Run `scripts/repair-mathjax-equations.js` (with `dns.setDefaultResultOrder('ipv4first')` and bundled `katex`) if re-scraping `questions.examside.com`; always split Markdown tables safely outside `$...$` spans (`splitTableCells`) and avoid `\operatorname{adj}` / `\not` / `\{` syntax traps validated by `katex.renderToString(..., { throwOnError: true })`.
 4. **[2026-12-08] Examgoal PNG diagrams/graphs often have black lines on transparent backgrounds**
    Do instead: Wrap question and option `<img>` diagrams inside `bg-white` containers in `src/App.jsx` so graphs stay legible on dark `#121212` cards.
 
 ## Shell & Hosting Reliability
-1. **[2026-12-08] Supabase Storage bucket `quiz-db` stores persistent JSON state (`attempts.json`, `bookmarks.json`, `custom-questions.json`)**
-   Do instead: Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env` (and Vercel project env vars); keep `DISABLE_REMOTE_DB=1` in offline/automated tests so live cloud data stays clean.
+1. **[2026-12-11] Vercel/Supabase env vars can contain accidental subpaths (`/auth/v1`), quotes, or mismatched JWKS config**
+   Do instead: Sanitize `SUPABASE_*` env vars to `.origin` in `server.js`, parse upstream auth JSON safely without crashing HTML error pages into 502, keep `/auth/v1/user` fallback on `verifySupabaseJwt`, and verify live Vercel `/api/auth/signup` + `/api/auth/login` + `/api/auth/me` directly after deploy (`DISABLE_REMOTE_DB=1` in offline/automated tests).
 2. **[2026-12-08] Vercel Serverless Functions mount `/var/task` (`__dirname`) read-only (`EROFS`)**
    Do instead: Fall back to `os.tmpdir()` (`/tmp`) for local JSON writes when Supabase env vars are absent, and mirror attempts in client `localStorage` as backup.
 3. **[2026-12-08] Vite does not copy root HTML files like `jee-2027-plan-review.html` into `dist/`**

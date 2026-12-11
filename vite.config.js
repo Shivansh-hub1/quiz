@@ -44,7 +44,9 @@ export default defineConfig({
             '/jee-2027-plan-review.html',
             ...builtAssets
           ];
-          const swContent = fs.readFileSync(swPath, 'utf8').replace('__PRECACHE_ASSETS__', JSON.stringify(precacheList));
+          const swContent = fs.readFileSync(swPath, 'utf8')
+            .replace('__PRECACHE_ASSETS__', JSON.stringify(precacheList))
+            .replace('__SHELL_CACHE__', `focusflow-shell-${Date.now()}`);
           fs.writeFileSync(swPath, swContent);
         }
       }

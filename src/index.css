@@ -16,6 +16,24 @@ html, body {
   width: 100%;
 }
 
+.katex {
+  font-size: 1.03em;
+  color: inherit;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.55rem 0;
+  padding: 0.25rem 0.1rem;
+  max-width: 100%;
+}
+
+.katex-display > .katex {
+  text-align: left;
+  white-space: nowrap;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

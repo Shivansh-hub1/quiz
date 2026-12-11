@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'focusflow-shell-v2';
+const SHELL_CACHE = '__SHELL_CACHE__';
 const IMG_CACHE = 'focusflow-images-v1';
 const PRECACHE_ASSETS = __PRECACHE_ASSETS__;
 
@@ -37,8 +37,8 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => null);
 
-        if (request.mode === 'navigate') {
-          return netFetch.then((res) => res || cached || caches.match('/index.html'));
+        if (request.mode === 'navigate' || url.pathname === '/offline-bank.json') {
+          return netFetch.then((res) => res || cached || (request.mode === 'navigate' ? caches.match('/index.html') : undefined));
         }
         return cached || netFetch;
       })
