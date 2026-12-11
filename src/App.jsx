@@ -997,6 +997,22 @@ export default function App() {
       'Failed to load mistake quiz'
     );
 
+  const startRetryWrongUnattempted = async (attempt) => {
+    setLoading(true);
+    try {
+      const retryQuiz = await offlineEngine.retryAttempt(attempt);
+      if (!retryQuiz?.questions?.length) {
+        alert('All questions in this test were already answered correctly!');
+        return;
+      }
+      initQuiz(retryQuiz);
+    } catch {
+      alert('Failed to build retry test for wrong & unattempted questions.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const startChapterQuiz = (chapterId, testNum = 1) =>
     startQuizRequest(
       `/api/quiz/chapter?chapter_id=${chapterId}&test_num=${testNum}`,
@@ -1873,7 +1889,7 @@ export default function App() {
                       )}
                     </div>
                     <p className="text-xs text-zinc-400">
-                      Wrong questions enter Spaced Repetition: answer right twice (with a 3-day check after your 1st win) to graduate them.
+                      Wrong &amp; unattempted questions auto-enter Spaced Repetition: answer right twice (with a 3-day check after your 1st win) to graduate them.
                     </p>
                   </div>
 
@@ -1935,6 +1951,7 @@ export default function App() {
                       itemsMap.set(m.question.id, {
                         q: m.question,
                         isMistake: true,
+                        lastStatus: m.last_status || (m.last_user_ans ? 'wrong' : 'unattempted'),
                         lastAns: m.last_user_ans,
                         quizTitle: m.quiz_title,
                         streak: m.redemption_streak || 0,
@@ -1950,6 +1967,7 @@ export default function App() {
                       itemsMap.set(b.q_id, {
                         q: b.question,
                         isMistake: prev?.isMistake || false,
+                        lastStatus: prev?.lastStatus,
                         lastAns: prev?.lastAns,
                         quizTitle: prev?.quizTitle,
                         streak: prev?.streak || 0,
@@ -1974,7 +1992,7 @@ export default function App() {
 
                   return (
                     <div className="space-y-3">
-                      {list.map(({ q, isMistake, lastAns, streak, dueLabel, isDue, nextReview }) => {
+                      {list.map(({ q, isMistake, lastStatus, lastAns, streak, dueLabel, isDue, nextReview }) => {
                         const meta = bookmarkMap[q.id] || { bookmarked: false, tag: '', note: '' };
                         const expanded = !!expandedVaultIds[q.id];
                         return (
@@ -1984,8 +2002,14 @@ export default function App() {
                                 <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{q.subject}</span>
                                 <span className="text-zinc-400">{q.chapter}</span>
                                 {isMistake && (
-                                  <span className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[10px]">
-                                    Last wrong: {lastAns} (Ans: {q.correct_ans || '—'})
+                                  <span className={`px-2 py-0.5 rounded border text-[10px] ${
+                                    lastStatus === 'unattempted' || !lastAns
+                                      ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                                      : 'bg-rose-500/10 text-rose-300 border-rose-500/20'
+                                  }`}>
+                                    {lastStatus === 'unattempted' || !lastAns
+                                      ? `Unattempted (Ans: ${q.correct_ans || '—'})`
+                                      : `Last wrong: ${lastAns} (Ans: ${q.correct_ans || '—'})`}
                                   </span>
                                 )}
                                 {isMistake && dueLabel && (
@@ -2339,28 +2363,41 @@ export default function App() {
                     <div className="bg-[#18181b] p-5 rounded-xl border border-zinc-800">
                       <h3 className="text-sm font-bold text-zinc-200 mb-3">Recent Test History</h3>
                       <div className="space-y-2">
-                        {analyticsData.recent_attempts.map(att => (
-                          <div key={att.id} className="bg-[#121212] p-3 rounded-lg border border-zinc-800 flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                              <div className="font-semibold text-zinc-200 text-xs">{att.quiz_title}</div>
-                              <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
-                                {new Date(att.date).toLocaleDateString()} | Accuracy: {att.accuracy_percent}% | Time: {formatTimer(att.time_spent_seconds)}
+                        {analyticsData.recent_attempts.map(att => {
+                          const retryCount = (att.details || []).filter(d => d.status === 'wrong' || d.status === 'unattempted').length;
+                          return (
+                            <div key={att.id} className="bg-[#121212] p-3 rounded-lg border border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <div className="font-semibold text-zinc-200 text-xs">{att.quiz_title}</div>
+                                <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
+                                  {new Date(att.date).toLocaleDateString()} | Accuracy: {att.accuracy_percent}% | Time: {formatTimer(att.time_spent_seconds)}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 font-mono">
+                                <span className="text-xs font-bold text-emerald-400 mr-1">Score: {att.score}/{att.max_marks}</span>
+                                {retryCount > 0 && (
+                                  <button
+                                    onClick={() => startRetryWrongUnattempted(att)}
+                                    className="text-[11px] bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 px-2.5 py-1 rounded transition border border-amber-500/30 flex items-center gap-1"
+                                    title="Re-attempt only wrong & unattempted questions from this test"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    Regive ({retryCount})
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => {
+                                    setQuizResult(att);
+                                    setQuizState('reviewing');
+                                  }}
+                                  className="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1 rounded transition border border-zinc-700/60"
+                                >
+                                  View Report
+                                </button>
                               </div>
                             </div>
-                            <div className="flex items-center gap-3 font-mono">
-                              <span className="text-xs font-bold text-emerald-400">Score: {att.score}/{att.max_marks}</span>
-                              <button
-                                onClick={() => {
-                                  setQuizResult(att);
-                                  setQuizState('reviewing');
-                                }}
-                                className="text-[11px] bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-3 py-1 rounded transition border border-zinc-700/60"
-                              >
-                                View Report
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   </>
@@ -3401,16 +3438,39 @@ export default function App() {
                   <h2 className="text-lg font-bold text-zinc-100">{quizResult.quiz_title}</h2>
                 </div>
 
-                <button
-                  onClick={() => {
-                    setQuizState('idle');
-                    setQuizResult(null);
-                  }}
-                  className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium px-3.5 py-1.5 rounded transition border border-zinc-700/60"
-                >
-                  Return to Dashboard
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(() => {
+                    const retryCount = (quizResult.details || []).filter(d => d.status === 'wrong' || d.status === 'unattempted').length;
+                    return retryCount > 0 ? (
+                      <button
+                        onClick={() => startRetryWrongUnattempted(quizResult)}
+                        className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium px-3.5 py-1.5 rounded transition flex items-center gap-1.5 shadow-sm"
+                        title="Re-attempt only the wrong and unattempted questions from this test (auto-saved in Mistake Vault)"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Regive Wrong &amp; Unattempted ({retryCount} Qs)</span>
+                      </button>
+                    ) : null;
+                  })()}
+                  <button
+                    onClick={() => {
+                      setQuizState('idle');
+                      setQuizResult(null);
+                    }}
+                    className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium px-3.5 py-1.5 rounded transition border border-zinc-700/60"
+                  >
+                    Return to Dashboard
+                  </button>
+                </div>
               </div>
+              {((quizResult.wrong_count || 0) > 0 || (quizResult.unattempted_count || 0) > 0) && (
+                <div className="mb-3 text-[11px] font-mono text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-1.5 inline-flex items-center gap-2">
+                  <Bookmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>
+                    {(quizResult.wrong_count || 0)} wrong &amp; {(quizResult.unattempted_count || 0)} unattempted question(s) auto-added to Mistake Vault for spaced repetition.
+                  </span>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 md:grid-cols-5 gap-3 font-mono text-xs">
                 <div className="bg-[#121212] p-3 rounded-lg border border-zinc-800">

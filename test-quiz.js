@@ -442,6 +442,55 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
       assert.strictEqual(omittedOpts.length, 0, 'Zero omitted option placeholders should remain');
       const qTrigSys = qBankRaw.find(q => q.id.includes('einzwhfkdptoha82'));
       assert(qTrigSys && qTrigSys.q_text.includes('\\cos 3\\theta') && qTrigSys.options[0].text === '$\\pi$', 'Matrices Q3 system & options should be reconstructed as LaTeX');
+
+      // Auto-add unattempted + wrong questions into Mistake Vault & buildRetryUnattemptedWrongQuiz
+      const { buildRetryUnattemptedWrongQuiz } = require('./shared/quizEngine');
+      const mixedAtt = await request(port, 'POST', '/api/submit-test', {
+        client_attempt_id: 'mix_retry_1',
+        quiz_title: 'Mixed Drill (3 Qs)',
+        time_spent_seconds: 15,
+        user_answers: { q_ok: 'A', q_bad: 'B' },
+        questions: [
+          { id: 'q_ok', subject: 'Maths', chapter: 'Statistics', q_text: 'OK', options: [{ badge: 'A', text: '1' }], correct_ans: 'A' },
+          { id: 'q_bad', subject: 'Maths', chapter: 'Statistics', q_text: 'Bad', options: [{ badge: 'A', text: '1' }, { badge: 'B', text: '2' }], correct_ans: 'A' },
+          { id: 'q_skip', subject: 'Maths', chapter: 'Statistics', q_text: 'Skip', options: [{ badge: 'C', text: '3' }], correct_ans: 'C' },
+          { id: 'q_ungradable_skip', subject: 'Maths', chapter: 'Statistics', q_text: 'Ungrad', options: [], correct_ans: '' }
+        ]
+      });
+      assert.strictEqual(mixedAtt.status, 200);
+      const vaultWithSkip = await request(port, 'GET', '/api/bookmarks');
+      assert(vaultWithSkip.body.mistakes.some(m => m.question.id === 'q_bad' && m.last_status === 'wrong'), 'Wrong question auto-added to Mistake Vault');
+      const skipMistake = vaultWithSkip.body.mistakes.find(m => m.question.id === 'q_skip');
+      assert(skipMistake && skipMistake.last_status === 'unattempted' && /Unattempted/i.test(skipMistake.due_label), 'Gradable unattempted question auto-added to Mistake Vault');
+      assert.strictEqual(vaultWithSkip.body.mistakes.some(m => m.question.id === 'q_ungradable_skip'), false, 'Ungradable unattempted without key stays out of Mistake Vault');
+
+      const builtRetry = buildRetryUnattemptedWrongQuiz(mixedAtt.body.result, qBankRaw);
+      assert.deepStrictEqual(builtRetry.questions.map(q => q.id), ['q_bad', 'q_skip', 'q_ungradable_skip'], 'Retry quiz includes all wrong + unattempted questions');
+      assert(builtRetry.quiz_title.startsWith('Retry (Wrong & Unattempted)'));
+
+      // Solving q_skip right twice graduates the auto-added unattempted item
+      await request(port, 'POST', '/api/submit-test', {
+        client_attempt_id: 'mix_retry_2',
+        quiz_title: builtRetry.quiz_title,
+        time_spent_seconds: 5,
+        user_answers: { q_skip: 'C' },
+        questions: [{ id: 'q_skip', subject: 'Maths', chapter: 'Statistics', q_text: 'Skip', options: [{ badge: 'C', text: '3' }], correct_ans: 'C' }]
+      });
+      const vSkipMid = await request(port, 'GET', '/api/bookmarks');
+      assert.strictEqual(vSkipMid.body.mistakes.find(m => m.question.id === 'q_skip')?.redemption_streak, 1);
+
+      await request(port, 'POST', '/api/submit-test', {
+        client_attempt_id: 'mix_retry_3',
+        quiz_title: builtRetry.quiz_title,
+        time_spent_seconds: 5,
+        user_answers: { q_skip: 'C' },
+        questions: [{ id: 'q_skip', subject: 'Maths', chapter: 'Statistics', q_text: 'Skip', options: [{ badge: 'C', text: '3' }], correct_ans: 'C' }]
+      });
+      const vSkipDone = await request(port, 'GET', '/api/bookmarks');
+      assert.strictEqual(vSkipDone.body.mistakes.some(m => m.question.id === 'q_skip'), false, 'Solved unattempted question graduates from Mistake Vault');
+
+      const builtSecondRetry = buildRetryUnattemptedWrongQuiz({ id: 'r2', quiz_title: builtRetry.quiz_title, details: [{ id: 'q_skip', status: 'wrong', q_text: 'Skip', options: [{ badge: 'C', text: '3' }], correct_ans: 'C' }] });
+      assert.strictEqual((builtSecondRetry.quiz_title.match(/Retry \(Wrong & Unattempted\)/g) || []).length, 1, 'Retry title does not duplicate prefix');
     } finally {
       Object.entries(prevEnv).forEach(([k, v]) => {
         if (v === undefined) delete process.env[k];

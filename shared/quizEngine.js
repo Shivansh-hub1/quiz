@@ -157,19 +157,26 @@ function getMistakesFromAttempts(attempts, questionMap) {
   const historyById = new Map();
   for (const att of [...(attempts || [])].reverse()) {
     for (const d of att.details || []) {
-      if (!d?.id || (d.status !== 'correct' && d.status !== 'wrong')) continue;
+      if (!d?.id || !['correct', 'wrong', 'unattempted'].includes(d.status)) continue;
+      if (d.status === 'unattempted') {
+        const ansKey = String((questionMap.get(d.id)?.correct_ans ?? d.correct_ans) || '').trim();
+        if (!ansKey) continue;
+      }
       const cur = historyById.get(d.id) || {
-        detail: d, wrongCount: 0, streak: 0, lastWrongDate: null, lastCorrectDate: null, lastAttemptDate: att.date, quizTitle: att.quiz_title
+        detail: d, wrongCount: 0, unattemptedCount: 0, streak: 0, lastStatus: null, lastWrongDate: null, lastCorrectDate: null, lastAttemptDate: att.date, quizTitle: att.quiz_title
       };
       cur.detail = d;
       cur.lastAttemptDate = att.date;
       cur.quizTitle = att.quiz_title;
-      if (d.status === 'wrong') {
-        cur.wrongCount += 1;
+      if (d.status === 'wrong' || d.status === 'unattempted') {
+        if (d.status === 'wrong') cur.wrongCount += 1;
+        else cur.unattemptedCount += 1;
         cur.streak = 0;
+        cur.lastStatus = d.status;
         cur.lastWrongDate = att.date;
-      } else if (cur.wrongCount > 0) {
+      } else if (cur.wrongCount + cur.unattemptedCount > 0) {
         cur.streak += 1;
+        cur.lastStatus = 'correct';
         cur.lastCorrectDate = att.date;
       }
       historyById.set(d.id, cur);
@@ -179,31 +186,72 @@ function getMistakesFromAttempts(attempts, questionMap) {
   const mistakes = [];
   const redeemed = [];
   for (const [id, st] of historyById.entries()) {
-    if (st.wrongCount === 0) continue;
+    if (st.wrongCount + st.unattemptedCount === 0) continue;
     const baseQ = questionMap.get(id) || st.detail;
     if (st.streak >= 2) {
-      redeemed.push({ id, question: baseQ, wrong_count: st.wrongCount, redeemed_at: st.lastCorrectDate });
+      redeemed.push({ id, question: baseQ, wrong_count: st.wrongCount, unattempted_count: st.unattemptedCount, redeemed_at: st.lastCorrectDate });
       continue;
     }
     const nextReviewMs = st.streak === 1 && st.lastCorrectDate
       ? new Date(st.lastCorrectDate).getTime() + 3 * 86400000
       : null;
     const isDue = st.streak === 0 || (nextReviewMs !== null && now >= nextReviewMs);
+    const issueType = st.wrongCount === 0 ? 'unattempted' : (st.detail.status === 'unattempted' ? 'unattempted' : 'wrong');
+    const unresolvedLabel = issueType === 'unattempted' ? 'Unattempted \u2022 Due Now' : 'Unresolved \u2022 Due Now';
     mistakes.push({
       question: baseQ,
       last_user_ans: st.detail.user_ans,
+      last_status: issueType,
       last_attempt_date: st.lastAttemptDate,
       quiz_title: st.quizTitle,
       wrong_count: st.wrongCount,
+      unattempted_count: st.unattemptedCount,
       redemption_streak: st.streak,
       required_streak: 2,
       next_review_at: nextReviewMs ? new Date(nextReviewMs).toISOString() : null,
       is_due: isDue,
-      due_label: st.streak === 0 ? 'Unresolved \u2022 Due Now' : (isDue ? '3d Check Due' : '3d Cooldown')
+      due_label: st.streak === 0 ? unresolvedLabel : (isDue ? '3d Check Due' : '3d Cooldown')
     });
   }
   mistakes.sort((a, b) => Number(b.is_due) - Number(a.is_due) || new Date(b.last_attempt_date) - new Date(a.last_attempt_date));
   return { mistakes, redeemed };
+}
+
+function buildRetryUnattemptedWrongQuiz(attempt, questionList = []) {
+  const details = Array.isArray(attempt?.details) ? attempt.details : [];
+  const questionMap = new Map((Array.isArray(questionList) ? questionList : []).map((q) => [q.id, q]));
+  const seen = new Set();
+  const questions = [];
+  for (const d of details) {
+    if (!d?.id || seen.has(d.id)) continue;
+    if (d.status !== 'wrong' && d.status !== 'unattempted') continue;
+    seen.add(d.id);
+    const src = questionMap.get(d.id);
+    questions.push(src ? { ...src } : {
+      id: d.id,
+      subject: d.subject || 'General',
+      chapter: d.chapter || 'Uncategorized',
+      q_text: d.q_text || '',
+      images: Array.isArray(d.images) ? d.images : [],
+      options: Array.isArray(d.options) ? d.options : [],
+      correct_ans: d.correct_ans || '',
+      explanation: d.explanation || '',
+      url: d.url || '',
+      paper_info: d.paper_info || ''
+    });
+  }
+  const baseTitle = String(attempt?.quiz_title || 'Test')
+    .replace(/^Retry \(Wrong & Unattempted\)\s*\u2022\s*/i, '')
+    .replace(/\s*\(\d+\s*Qs\)\s*$/i, '')
+    .trim();
+  return {
+    success: true,
+    source_attempt_id: attempt?.id || null,
+    quiz_title: `Retry (Wrong & Unattempted) \u2022 ${baseTitle} (${questions.length} Qs)`,
+    duration_minutes: Math.max(5, Math.ceil(questions.length * 1.5)),
+    total_questions: questions.length,
+    questions
+  };
 }
 
 function computeStreakStats(attempts) {
@@ -715,6 +763,7 @@ module.exports = {
   buildFullMockQuiz,
   buildVaultData,
   buildMistakesQuiz,
+  buildRetryUnattemptedWrongQuiz,
   gradeQuizSubmission,
   buildAnalyticsData,
   buildProgressData

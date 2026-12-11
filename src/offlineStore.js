@@ -10,6 +10,7 @@ const {
   buildFullMockQuiz,
   buildVaultData,
   buildMistakesQuiz,
+  buildRetryUnattemptedWrongQuiz,
   gradeQuizSubmission,
   buildAnalyticsData,
   buildProgressData
@@ -358,6 +359,10 @@ export const offlineEngine = {
   async mistakesQuiz(params) {
     const bank = await loadOfflineBank();
     return buildMistakesQuiz(bank, getCachedAttempts(), getCachedBookmarkMap(), params);
+  },
+  async retryAttempt(attempt) {
+    const bank = await loadOfflineBank().catch(() => []);
+    return buildRetryUnattemptedWrongQuiz(attempt, bank);
   },
   async vault() {
     const bank = await loadOfflineBank();
