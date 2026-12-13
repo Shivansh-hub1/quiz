@@ -21,7 +21,9 @@
    Do instead: Re-run `scripts/repair-question-bank.js` if updating the scraped bank so tabular Match Lists, A–D option order, and solution-derived `correct_ans` stay clean; keep `ungraded` handling in `/api/submit-test` for the remaining unresolvable items.
 3. **[2026-12-11] Source bank (`jee-main-question-bank.json`) uses `$...$` / `$$...$$` LaTeX reconstructed from MathJax 3 SVG AST (`scripts/repair-mathjax-equations.js`)**
    Do instead: Run `scripts/repair-mathjax-equations.js` (with `dns.setDefaultResultOrder('ipv4first')` and bundled `katex`) if re-scraping `questions.examside.com`; always split Markdown tables safely outside `$...$` spans (`splitTableCells`) and avoid `\operatorname{adj}` / `\not` / `\{` syntax traps validated by `katex.renderToString(..., { throwOnError: true })`.
-4. **[2026-12-08] Examgoal PNG diagrams/graphs often have black lines on transparent backgrounds**
+4. **[2026-12-13] Chapter expansion (`scripts/expand-question-bank.js`, `3,799` Qs) & Priority Batch / 75Q-3Hr routing live in `shared/quizEngine.js`**
+   Do instead: Use `scripts/expand-question-bank.js` (which imports `convertHtmlFragment`/`runPool`/`unknownGlyphs` from `scripts/repair-mathjax-equations.js`) to expand chapters up to `TARGET_PER_CHAPTER = 100` (`4` tests × `25` Qs) stratified by `P1/P2/P3`; keep `buildCustomQuiz` (`chapters`, `priority`, `75` Qs → `180` mins) and `buildChapterQuiz(..., priority)` in `shared/quizEngine.js` as the single source of truth.
+5. **[2026-12-08] Examgoal PNG diagrams/graphs often have black lines on transparent backgrounds**
    Do instead: Wrap question and option `<img>` diagrams inside `bg-white` containers in `src/App.jsx` so graphs stay legible on dark `#121212` cards.
 
 ## Shell & Hosting Reliability

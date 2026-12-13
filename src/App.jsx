@@ -397,10 +397,14 @@ export default function App() {
   const [dailySubject, setDailySubject] = useState('All');
   const [dailyP1Only, setDailyP1Only] = useState(false);
   const [customSubjects, setCustomSubjects] = useState(['Chemistry', 'Physics', 'Maths']);
+  const [customChapters, setCustomChapters] = useState([]);
   const [customCount, setCustomCount] = useState(20);
-  const [customP1Only, setCustomP1Only] = useState(false);
+  const [customDuration, setCustomDuration] = useState(0);
+  const [customPriority, setCustomPriority] = useState('all');
+  const [customChapterQuery, setCustomChapterQuery] = useState('');
   const [selectedWeek, setSelectedWeek] = useState(1);
   const [chapterSubjectFilter, setChapterSubjectFilter] = useState('All');
+  const [chapterPriorityFilter, setChapterPriorityFilter] = useState('all');
   const [chapterSearch, setChapterSearch] = useState('');
 
   // Quiz execution state
@@ -979,13 +983,19 @@ export default function App() {
     );
 
   const startCustomQuiz = () => {
-    if (customSubjects.length === 0) {
-      alert('Select at least one subject.');
+    if (customChapters.length === 0 && customSubjects.length === 0) {
+      alert('Select at least one chapter or subject.');
       return;
     }
     return startQuizRequest(
-      `/api/quiz/custom?subjects=${encodeURIComponent(customSubjects.join(','))}&count=${customCount}&priority=${customP1Only ? '1' : 'all'}`,
-      () => offlineEngine.custom({ subjects: customSubjects, count: customCount, priority: customP1Only ? '1' : 'all' }),
+      `/api/quiz/custom?subjects=${encodeURIComponent(customSubjects.join(','))}&chapters=${encodeURIComponent(customChapters.join(','))}&count=${customCount}&priority=${encodeURIComponent(customPriority)}&duration=${customDuration}`,
+      () => offlineEngine.custom({
+        subjects: customSubjects,
+        chapters: customChapters,
+        count: customCount,
+        priority: customPriority,
+        duration: customDuration
+      }),
       'Failed to load custom drill'
     );
   };
@@ -1013,10 +1023,10 @@ export default function App() {
     }
   };
 
-  const startChapterQuiz = (chapterId, testNum = 1) =>
+  const startChapterQuiz = (chapterId, testNum = 1, priority = chapterPriorityFilter) =>
     startQuizRequest(
-      `/api/quiz/chapter?chapter_id=${chapterId}&test_num=${testNum}`,
-      () => offlineEngine.chapter({ chapter_id: chapterId, test_num: testNum }),
+      `/api/quiz/chapter?chapter_id=${chapterId}&test_num=${testNum}&priority=${encodeURIComponent(priority)}`,
+      () => offlineEngine.chapter({ chapter_id: chapterId, test_num: testNum, priority }),
       'Failed to load chapter test'
     );
 
@@ -1622,54 +1632,159 @@ export default function App() {
                   })}
                 </div>
 
-                {/* Custom Focus Drill Builder */}
-                <div className="bg-[#18181b] border border-zinc-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <div className="text-xs font-mono text-sky-400 font-semibold mb-1">Custom Focus Drill</div>
-                    <p className="text-xs text-zinc-400">Build a quick mixed PYQ drill across selected subjects and question count.</p>
+                {/* Custom Chapters & 75Q / 3-Hr Mock Builder */}
+                <div className="bg-[#18181b] border border-zinc-800 rounded-xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-mono text-sky-400 font-semibold mb-1">Custom Chapter Selection &amp; 75Q / 3-Hr Builder</div>
+                      <p className="text-xs text-zinc-400">
+                        Pick specific chapters (balanced across selected topics) or subjects, choose Priority Batch, and set count up to 75 Qs / 3 Hrs.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        setCustomCount(75);
+                        setCustomDuration(180);
+                      }}
+                      className={`text-xs font-mono px-3 py-1.5 rounded-lg border transition flex items-center gap-1.5 ${
+                        customCount === 75 && (customDuration === 180 || customDuration === 0)
+                          ? 'bg-indigo-600/25 border-indigo-400 text-indigo-300 font-semibold'
+                          : 'bg-[#121212] border-zinc-700 text-zinc-300 hover:border-indigo-500/50'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                      Preset: 75 Qs • 3 Hrs
+                    </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                    {['Chemistry', 'Physics', 'Maths'].map(subj => {
-                      const on = customSubjects.includes(subj);
-                      return (
-                        <button
-                          key={subj}
-                          onClick={() => setCustomSubjects(prev => on ? prev.filter(s => s !== subj) : [...prev, subj])}
-                          className={`px-2.5 py-1.5 rounded border transition ${
-                            on ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#121212] border-zinc-800 text-zinc-500'
-                          }`}
-                        >
-                          {subj}
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                      {['Chemistry', 'Physics', 'Maths'].map(subj => {
+                        const on = customSubjects.includes(subj);
+                        return (
+                          <button
+                            key={subj}
+                            onClick={() => setCustomSubjects(prev => on ? prev.filter(s => s !== subj) : [...prev, subj])}
+                            className={`px-2.5 py-1.5 rounded border transition ${
+                              on ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#121212] border-zinc-800 text-zinc-500'
+                            }`}
+                          >
+                            {subj}
+                          </button>
+                        );
+                      })}
 
-                    <select
-                      value={customCount}
-                      onChange={(e) => setCustomCount(parseInt(e.target.value))}
-                      className="bg-[#121212] border border-zinc-800 text-zinc-200 rounded px-2.5 py-1.5"
-                    >
-                      {[10, 20, 30, 45].map(n => <option key={n} value={n}>{n} Qs</option>)}
-                    </select>
+                      <select
+                        value={customCount}
+                        onChange={(e) => {
+                          const n = parseInt(e.target.value, 10);
+                          setCustomCount(n);
+                          if (n === 75 && customDuration === 0) setCustomDuration(180);
+                        }}
+                        className="bg-[#121212] border border-zinc-800 text-zinc-200 rounded px-2.5 py-1.5"
+                      >
+                        {[10, 20, 30, 45, 75].map(n => <option key={n} value={n}>{n} Qs</option>)}
+                      </select>
 
-                    <label className="flex items-center gap-1.5 bg-[#121212] border border-zinc-800 px-2.5 py-1.5 rounded text-zinc-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={customP1Only}
-                        onChange={(e) => setCustomP1Only(e.target.checked)}
-                        className="accent-emerald-500"
-                      />
-                      <span>P1</span>
-                    </label>
+                      <select
+                        value={customDuration}
+                        onChange={(e) => setCustomDuration(parseInt(e.target.value, 10))}
+                        className="bg-[#121212] border border-zinc-800 text-zinc-200 rounded px-2.5 py-1.5"
+                      >
+                        <option value={0}>{customCount === 75 ? 'Auto (3 Hrs / 180m)' : `Auto (${Math.max(10, Math.round(customCount * 1.5))}m)`}</option>
+                        <option value={30}>30 mins</option>
+                        <option value={60}>1 Hr (60m)</option>
+                        <option value={90}>1.5 Hrs (90m)</option>
+                        <option value={120}>2 Hrs (120m)</option>
+                        <option value={180}>3 Hrs (180m)</option>
+                      </select>
+
+                      <select
+                        value={customPriority}
+                        onChange={(e) => setCustomPriority(e.target.value)}
+                        className="bg-[#121212] border border-zinc-800 text-zinc-200 rounded px-2.5 py-1.5"
+                      >
+                        <option value="all">All Priorities</option>
+                        <option value="1">P1: Most Expected (2025–26)</option>
+                        <option value="2">P2: High Yield (2024)</option>
+                        <option value="3">P3: Standard (≤2023)</option>
+                      </select>
+                    </div>
 
                     <button
                       onClick={startCustomQuiz}
-                      className="bg-sky-600 hover:bg-sky-500 text-white font-sans font-medium px-4 py-1.5 rounded-lg transition flex items-center gap-1.5"
+                      className="bg-sky-600 hover:bg-sky-500 text-white font-sans text-xs font-medium px-4 py-2 rounded-lg transition flex items-center gap-1.5"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
-                      Launch Drill
+                      Launch Custom ({customCount} Qs • {(customDuration || (customCount === 75 ? 180 : Math.max(10, Math.round(customCount * 1.5)))) === 180 ? '3 Hrs' : `${customDuration || Math.max(10, Math.round(customCount * 1.5))}m`})
                     </button>
+                  </div>
+
+                  {/* Multi-Chapter Selection Bar */}
+                  <div className="bg-[#121212] border border-zinc-800/90 rounded-lg p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-zinc-300 font-semibold">
+                          Chapters ({customChapters.length === 0 ? 'All in Selected Subjects' : `${customChapters.length} Selected`})
+                        </span>
+                        <input
+                          type="text"
+                          value={customChapterQuery}
+                          onChange={(e) => setCustomChapterQuery(e.target.value)}
+                          placeholder="Filter chapters..."
+                          className="bg-[#18181b] border border-zinc-800 rounded px-2.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-sky-500 w-36"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCustomChapters(chapters.filter(c => customSubjects.includes(c.subject) && c.day_start <= selectedDay).map(c => c.id))}
+                          className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-emerald-300 border border-zinc-700/60"
+                        >
+                          Select ≤ Day {selectedDay}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCustomChapters(chapters.filter(c => customSubjects.includes(c.subject)).map(c => c.id))}
+                          className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-sky-300 border border-zinc-700/60"
+                        >
+                          Select Visible
+                        </button>
+                        {customChapters.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomChapters([])}
+                            className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 border border-zinc-700/60"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="max-h-36 overflow-y-auto flex flex-wrap gap-1.5 pr-1">
+                      {chapters
+                        .filter(c => customSubjects.includes(c.subject))
+                        .filter(c => !customChapterQuery || c.plan_name.toLowerCase().includes(customChapterQuery.toLowerCase()))
+                        .map(ch => {
+                          const picked = customChapters.includes(ch.id);
+                          return (
+                            <button
+                              key={ch.id}
+                              type="button"
+                              onClick={() => setCustomChapters(prev => picked ? prev.filter(id => id !== ch.id) : [...prev, ch.id])}
+                              className={`text-[11px] font-mono px-2.5 py-1 rounded border transition text-left ${
+                                picked
+                                  ? 'bg-sky-500/20 border-sky-500/50 text-sky-200 font-semibold'
+                                  : 'bg-[#18181b] border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                              }`}
+                            >
+                              {ch.plan_name} <span className="text-[10px] opacity-70">({ch.total_questions})</span>
+                            </button>
+                          );
+                        })}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1681,7 +1796,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-3 bg-[#18181b] p-4 rounded-xl border border-zinc-800">
                   <div>
                     <h2 className="text-base font-semibold text-zinc-100">Chapter-Wise Practice Tests</h2>
-                    <p className="text-xs text-zinc-400">Select a test set (25 Qs per test) to practice authentic chapter PYQs</p>
+                    <p className="text-xs text-zinc-400">Select Priority Batch &amp; test set (25 Qs per test) to practice authentic chapter PYQs</p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -1694,6 +1809,25 @@ export default function App() {
                         onChange={(e) => setChapterSearch(e.target.value)}
                         className="bg-[#121212] border border-zinc-800 rounded-md pl-8 pr-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-emerald-500 w-44 font-mono"
                       />
+                    </div>
+
+                    <div className="flex items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800 text-xs font-mono">
+                      {[
+                        ['all', 'All Priorities'],
+                        ['1', 'P1 (25–26)'],
+                        ['2', 'P2 (2024)'],
+                        ['3', 'P3 (≤23)']
+                      ].map(([pr, lbl]) => (
+                        <button
+                          key={pr}
+                          onClick={() => setChapterPriorityFilter(pr)}
+                          className={`px-2 py-1 rounded transition ${
+                            chapterPriorityFilter === pr ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold' : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
                     </div>
 
                     <div className="flex items-center gap-1 bg-[#121212] p-1 rounded-md border border-zinc-800 text-xs font-mono">
@@ -1717,7 +1851,14 @@ export default function App() {
                     .filter(c => chapterSubjectFilter === 'All' || c.subject === chapterSubjectFilter)
                     .filter(c => c.plan_name.toLowerCase().includes(chapterSearch.toLowerCase()))
                     .map(ch => {
-                      const totalTests = ch.total_tests ?? Math.ceil((ch.total_questions || 0) / 25);
+                      const p1Count = ch.p1_count ?? ch.most_expected_count ?? 0;
+                      const p2Count = ch.p2_count ?? 0;
+                      const p3Count = ch.p3_count ?? Math.max(0, (ch.total_questions || 0) - p1Count - p2Count);
+                      const activeCount = chapterPriorityFilter === '1' ? p1Count
+                        : chapterPriorityFilter === '2' ? p2Count
+                        : chapterPriorityFilter === '3' ? p3Count
+                        : (ch.total_questions || 0);
+                      const totalTests = Math.ceil(activeCount / 25);
 
                       return (
                         <div
@@ -1736,34 +1877,38 @@ export default function App() {
                               <span className="text-[10px] font-mono text-zinc-500">Days {ch.day_start}–{ch.day_end}</span>
                             </div>
 
-                            <h3 className="font-semibold text-zinc-100 text-xs mb-3 line-clamp-2">
+                            <h3 className="font-semibold text-zinc-100 text-xs mb-2.5 line-clamp-2">
                               {ch.plan_name}
                             </h3>
 
-                            <div className="flex items-center gap-3 text-xs text-zinc-400 mb-4 font-mono">
-                              <span>Questions: <strong className="text-zinc-200">{ch.total_questions}</strong></span>
-                              <span className="text-emerald-400">P1 Expected: <strong>{ch.most_expected_count}</strong></span>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 mb-3 font-mono">
+                              <span>Total: <strong className="text-zinc-200">{ch.total_questions}</strong></span>
+                              <span className="text-emerald-400">P1: <strong>{p1Count}</strong></span>
+                              <span className="text-amber-300">P2: <strong>{p2Count}</strong></span>
+                              <span className="text-sky-300">P3: <strong>{p3Count}</strong></span>
                             </div>
                           </div>
 
                           {/* Multiple 25-Question Test Buttons */}
                           <div className="space-y-2 pt-2 border-t border-zinc-800/80">
                             {totalTests === 0 ? (
-                              <div className="text-[11px] text-zinc-500 font-mono py-2">No questions available in bank yet</div>
+                              <div className="text-[11px] text-zinc-500 font-mono py-2">
+                                {chapterPriorityFilter === 'all' ? 'No questions available in bank yet' : `No Priority ${chapterPriorityFilter} questions in this chapter`}
+                              </div>
                             ) : (
                               <>
                                 <div className="text-[10px] text-zinc-400 font-mono flex justify-between">
-                                  <span>Available Test Sets:</span>
+                                  <span>{chapterPriorityFilter === 'all' ? 'Available Test Sets:' : `Priority ${chapterPriorityFilter} Sets (${activeCount} Qs):`}</span>
                                   <span className="text-emerald-400 font-bold">{totalTests} Tests</span>
                                 </div>
 
                                 <div className="grid grid-cols-2 gap-2">
                                   {Array.from({ length: totalTests }, (_, i) => i + 1).map(testNum => {
-                                    const qCount = Math.min(25, Math.max(0, ch.total_questions - (testNum - 1) * 25));
+                                    const qCount = Math.min(25, Math.max(0, activeCount - (testNum - 1) * 25));
                                     return (
                                       <button
                                         key={testNum}
-                                        onClick={() => startChapterQuiz(ch.id, testNum)}
+                                        onClick={() => startChapterQuiz(ch.id, testNum, chapterPriorityFilter)}
                                         className="bg-zinc-800 hover:bg-emerald-600/20 hover:border-emerald-500/40 text-zinc-200 hover:text-emerald-300 text-xs font-medium py-2 rounded-lg transition border border-zinc-700/60 flex items-center justify-center gap-1 font-mono"
                                       >
                                         <Play className="w-3 h-3 fill-current text-emerald-400" />

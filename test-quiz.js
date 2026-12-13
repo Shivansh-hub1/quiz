@@ -68,7 +68,8 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
     assert.strictEqual(chaptersRes.body.chapters.length, 39);
     assert.deepStrictEqual(chaptersRes.body.chapters.filter(c => c.total_questions === 0), []);
     assert.strictEqual(chaptersRes.body.chapters.find(c => c.id === 'c3').total_questions, 100);
-    assert.strictEqual(chaptersRes.body.chapters.find(c => c.id === 'c7').total_questions, 50);
+    assert(chaptersRes.body.chapters.find(c => c.id === 'c7').total_questions >= 90, 'c7 expanded to >= 90 Qs');
+    assert(chaptersRes.body.chapters.find(c => c.id === 'm2').total_tests >= 4, 'm2 expanded to >= 4 tests');
 
     // Verify bank formatting, answer diversity, and ordered A-D options
     const bank = JSON.parse(fs.readFileSync(path.join(__dirname, 'jee-main-question-bank.json'), 'utf8')).questions;
@@ -107,6 +108,23 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
       assert.strictEqual(r.status, 200);
       assert(r.body.questions.length > 0, `Chapter ${id} should return questions`);
     }
+
+    // Chapter Priority Batch + Custom Selected Chapters (75Q / 3 Hrs)
+    const chP1 = await request(port, 'GET', '/api/quiz/chapter?chapter_id=m2&test_num=1&priority=1');
+    assert.strictEqual(chP1.status, 200);
+    assert(chP1.body.questions.length > 0 && chP1.body.questions.every(q => q.priority === 1), 'Priority 1 chapter filter returns only P1 questions');
+    assert(chP1.body.quiz_title.includes('Priority 1 Batch'));
+
+    const chP2 = await request(port, 'GET', '/api/quiz/chapter?chapter_id=m2&test_num=1&priority=2');
+    assert.strictEqual(chP2.status, 200);
+    assert(chP2.body.questions.length > 0 && chP2.body.questions.every(q => q.priority === 2), 'Priority 2 chapter filter returns only P2 questions');
+
+    const custom75 = await request(port, 'GET', '/api/quiz/custom?chapters=c1,p5,m2&count=75');
+    assert.strictEqual(custom75.status, 200);
+    assert.strictEqual(custom75.body.questions.length, 75, 'Custom selected chapters should return 75 questions');
+    assert.strictEqual(custom75.body.duration_minutes, 180, '75-question custom test defaults cleanly to 180 mins (3 hrs)');
+    const customSubjs = new Set(custom75.body.questions.map(q => q.subject));
+    assert(customSubjs.has('Chemistry') && customSubjs.has('Physics') && customSubjs.has('Maths'), 'Round-robin custom chapter test spans all selected subjects');
 
     const missingChap = await request(port, 'GET', '/api/quiz/chapter?chapter_id=invalid_id');
     assert.strictEqual(missingChap.status, 404);
@@ -274,7 +292,7 @@ function request(port, method, reqPath, body, extraHeaders = {}) {
     const distHtml = fs.readFileSync(path.join(__dirname, 'dist', 'index.html'), 'utf8');
     assert(!distHtml.includes('cdn.tailwindcss.com'), 'Offline build must not depend on Tailwind CDN');
     const distBank = JSON.parse(fs.readFileSync(path.join(__dirname, 'dist', 'offline-bank.json'), 'utf8'));
-    assert(Array.isArray(distBank) && distBank.length >= 1959, 'Offline bank must contain all questions');
+    assert(Array.isArray(distBank) && distBank.length >= 3500, 'Offline bank must contain expanded chapter questions');
     const distSw = fs.readFileSync(path.join(__dirname, 'dist', 'sw.js'), 'utf8');
     assert(!distSw.includes('__PRECACHE_ASSETS__') && distSw.includes('/offline-bank.json'), 'Service worker must precache offline assets');
 

@@ -276,12 +276,20 @@ function computeStreakStats(attempts) {
 function buildChaptersSummary(allQuestions) {
   return CHAPTER_CALENDAR.map((ch) => {
     const qList = allQuestions.filter((q) => chapterMatches(q, ch));
-    const expectedCount = qList.filter((q) => q.priority === 1).length;
+    const p1Count = qList.filter((q) => q.priority === 1).length;
+    const p2Count = qList.filter((q) => q.priority === 2).length;
+    const p3Count = qList.filter((q) => (q.priority || 3) >= 3).length;
     return {
       ...ch,
       total_questions: qList.length,
-      most_expected_count: expectedCount,
+      most_expected_count: p1Count,
+      p1_count: p1Count,
+      p2_count: p2Count,
+      p3_count: p3Count,
       total_tests: Math.ceil(qList.length / 25),
+      p1_tests: Math.ceil(p1Count / 25),
+      p2_tests: Math.ceil(p2Count / 25),
+      p3_tests: Math.ceil(p3Count / 25),
       questions_per_test: 25
     };
   });
@@ -326,39 +334,79 @@ function buildDailyQuiz(allQuestions, { day = 5, subject = 'All', priority = 'al
   };
 }
 
-function buildCustomQuiz(allQuestions, { subjects = 'Chemistry,Physics,Maths', chapters = '', priority = 'all', count = 20 } = {}) {
+function matchesPriorityFilter(q, priorityParam) {
+  const pStr = String(priorityParam || 'all').trim().toLowerCase();
+  if (!pStr || pStr === 'all') return true;
+  const allowed = pStr.split(',').map((s) => Number(s.trim())).filter(Boolean);
+  if (allowed.length === 0) return true;
+  const qp = Number(q.priority) || 3;
+  return allowed.includes(qp) || (allowed.includes(3) && qp >= 3);
+}
+
+function buildCustomQuiz(allQuestions, { subjects = 'Chemistry,Physics,Maths', chapters = '', priority = 'all', count = 20, duration = 0 } = {}) {
   const subjectsParam = Array.isArray(subjects)
     ? subjects
     : String(subjects || 'Chemistry,Physics,Maths').split(',').map((s) => s.trim()).filter(Boolean);
   const chaptersParam = Array.isArray(chapters)
     ? chapters
     : String(chapters || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const priorityOnly = priority === '1' || priority === true;
   const limit = Math.min(75, Math.max(5, parseInt(count, 10) || 20));
+  const selectedChaps = chaptersParam.length > 0 ? CHAPTER_CALENDAR.filter((c) => chaptersParam.includes(c.id)) : [];
 
-  let pool = allQuestions.filter((q) => subjectsParam.includes(q.subject));
-  if (chaptersParam.length > 0) {
-    const selectedChaps = CHAPTER_CALENDAR.filter((c) => chaptersParam.includes(c.id));
-    if (selectedChaps.length > 0) {
-      pool = pool.filter((q) => selectedChaps.some((ch) => chapterMatches(q, ch)));
+  const applyPriority = (list) => {
+    if (!priority || priority === 'all') return list;
+    const filtered = list.filter((q) => matchesPriorityFilter(q, priority));
+    return filtered.length > 0 ? filtered : list;
+  };
+
+  let questions = [];
+  if (selectedChaps.length > 0) {
+    // Round-robin across selected chapters so multi-chapter 75Q drills cover every chosen topic evenly
+    const queues = selectedChaps.map((ch) => {
+      const chPool = applyPriority(allQuestions.filter((q) => chapterMatches(q, ch)));
+      return pickMixedQuestions(chPool, limit);
+    }).filter((arr) => arr.length > 0);
+
+    const seen = new Set();
+    let idx = 0;
+    while (questions.length < limit) {
+      let pushedAny = false;
+      for (const qArr of queues) {
+        if (idx < qArr.length && questions.length < limit) {
+          const item = qArr[idx];
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            questions.push(item);
+            pushedAny = true;
+          }
+        }
+      }
+      if (!pushedAny) break;
+      idx++;
     }
-  }
-  if (priorityOnly) {
-    const p1 = pool.filter((q) => q.priority === 1);
-    if (p1.length > 0) pool = p1;
+  } else {
+    const pool = applyPriority(allQuestions.filter((q) => subjectsParam.includes(q.subject)));
+    questions = pickMixedQuestions(pool, limit);
   }
 
-  const questions = pickMixedQuestions(pool, limit);
+  const parsedDur = parseInt(duration, 10) || 0;
+  const durationMinutes = parsedDur > 0
+    ? Math.min(240, Math.max(5, parsedDur))
+    : (limit === 75 ? 180 : Math.max(10, Math.round(questions.length * 1.5)));
+  const prSuffix = priority && priority !== 'all' ? ` • P${priority}` : '';
+  const timeSuffix = durationMinutes === 180 ? ' • 3 Hrs' : '';
+  const scopeLabel = selectedChaps.length > 0 ? `${selectedChaps.length} Chs` : subjectsParam.join('/');
+
   return {
     success: true,
-    quiz_title: `Custom Drill (${subjectsParam.join('/')} \u2022 ${questions.length} Qs)`,
-    duration_minutes: Math.max(10, Math.round(questions.length * 1.5)),
+    quiz_title: `Custom Practice (${scopeLabel}${prSuffix} • ${questions.length} Qs${timeSuffix})`,
+    duration_minutes: durationMinutes,
     total_questions: questions.length,
     questions
   };
 }
 
-function buildChapterQuiz(allQuestions, { chapter_id, subject, chapter, test_num = 1 } = {}) {
+function buildChapterQuiz(allQuestions, { chapter_id, subject, chapter, test_num = 1, priority = 'all' } = {}) {
   const testNum = Math.max(1, parseInt(test_num, 10) || 1);
   let chObj = null;
   if (chapter_id) {
@@ -375,12 +423,20 @@ function buildChapterQuiz(allQuestions, { chapter_id, subject, chapter, test_num
   }
   if (!chObj) return null;
 
-  const pool = allQuestions.filter((q) => chapterMatches(q, chObj));
+  let pool = allQuestions.filter((q) => chapterMatches(q, chObj));
+  const pStr = String(priority || 'all').trim().toLowerCase();
+  const hasPrFilter = pStr && pStr !== 'all';
+  if (hasPrFilter) {
+    pool = pool.filter((q) => matchesPriorityFilter(q, pStr));
+  }
+
   const fullSorted = [
     ...pool.filter((q) => q.priority === 1 && hasChoices(q)),
     ...pool.filter((q) => q.priority === 1 && !hasChoices(q)),
-    ...pool.filter((q) => q.priority !== 1 && hasChoices(q)),
-    ...pool.filter((q) => q.priority !== 1 && !hasChoices(q))
+    ...pool.filter((q) => q.priority === 2 && hasChoices(q)),
+    ...pool.filter((q) => q.priority === 2 && !hasChoices(q)),
+    ...pool.filter((q) => (q.priority || 3) >= 3 && hasChoices(q)),
+    ...pool.filter((q) => (q.priority || 3) >= 3 && !hasChoices(q))
   ];
   const totalTests = Math.ceil(fullSorted.length / 25);
   const startIdx = (testNum - 1) * 25;
@@ -389,12 +445,14 @@ function buildChapterQuiz(allQuestions, { chapter_id, subject, chapter, test_num
     is_most_expected: q.priority === 1
   }));
 
+  const batchLabel = hasPrFilter ? ` [Priority ${pStr} Batch]` : '';
   return {
     success: true,
     chapter_info: chObj,
+    priority: pStr || 'all',
     test_num: testNum,
     total_tests: totalTests,
-    quiz_title: `${chObj.subject}: ${chObj.plan_name} - Test ${testNum} (${finalQuestions.length} Qs)`,
+    quiz_title: `${chObj.subject}: ${chObj.plan_name}${batchLabel} - Test ${testNum} (${finalQuestions.length} Qs)`,
     duration_minutes: 40,
     total_questions: finalQuestions.length,
     questions: finalQuestions
